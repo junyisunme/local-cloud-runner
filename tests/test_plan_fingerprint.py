@@ -58,6 +58,8 @@ class PlanFingerprintTests(unittest.TestCase):
         second_config = copy.deepcopy(config)
         second_config["cloud"]["exe"] = "C:/different/host.exe"
         second_config["cloud"]["dsh_bin"] = "C:/different/bin.js"
+        second_config["cloud"]["overlay"] = "C:/different/cloud_overlay.yml"
+        second_config["cloud"]["workspace"] = "C:/different/_cloud_workspace"
         second_bundle = build_plan_bundle(manifest, second_config)
         persist_bundle(second_bundle, manifest, second_config, None, local_only=False, extra_wait=30)
         self.assertEqual(first_bundle["modes"]["balanced"]["plan_id"], second_bundle["modes"]["balanced"]["plan_id"])
