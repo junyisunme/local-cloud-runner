@@ -30,7 +30,7 @@ acceptance. It does **not** mean the model said “done”.
 ## Install
 
 ```powershell
-git clone <PUBLIC_REPO_URL> local-cloud-runner
+git clone https://github.com/junyisunme/local-cloud-runner.git local-cloud-runner
 Set-Location .\local-cloud-runner
 $env:PYTHONUTF8 = "1"
 python -m pip install -e .
