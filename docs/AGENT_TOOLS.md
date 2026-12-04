@@ -56,7 +56,8 @@ items. **Planning never calls a paid model.**
 
 Runs that plan once. Completed result is persisted and returned on duplicate
 submission. Material/config/capability changes return `material_changed`,
-`config_changed` or `capability_changed`. A previous execution with a persisted
+`config_changed` or `capability_changed`. A configured but missing/corrupt
+answer key returns `acceptance_config_error` before any executor is called. A previous execution with a persisted
 `running` intent but no result returns `remote_state_unknown` and is not
 automatically resent. Corrupt result/intent records return `result_corrupt` /
 `intent_corrupt` and are preserved. A concurrent host process gets

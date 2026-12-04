@@ -163,7 +163,8 @@ The same MCP server is used by DSH, Claude Code and Codex:
   cloud usage, evidence and unverified items. It never calls a paid model.
 - `run` — executes one plan ID, reuses a persisted completed run, and returns
   `material_changed` / `plan_stale` / `runner_busy` / `result_corrupt` /
-  `intent_corrupt` / `remote_state_unknown` instead of blindly resending.
+  `intent_corrupt` / `acceptance_config_error` / `remote_state_unknown` instead
+  of blindly resending.
   Artifacts and `output_path` stay in the run directory. A cloud timeout or
   dropped response is reported as `needs_review` with `remote_state_unknown`.
 
