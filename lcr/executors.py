@@ -442,6 +442,7 @@ class OpenAICompatibleExecutor:
         t0 = time.perf_counter()
         raw = b""
         status = None
+        http_reason = None
         error = None
         request_attempted = False
         response_opened = False
@@ -456,6 +457,19 @@ class OpenAICompatibleExecutor:
                 response_opened = True
                 status = response.status
                 raw = response.read()
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            http_reason = str(exc.reason)
+            error = f"HTTP {exc.code} {exc.reason}"
+            try:
+                raw = exc.read()
+            except Exception:
+                raw = b""
+            finally:
+                exc.close()
+            # A gateway timeout means the upstream may have accepted the
+            # request even though no usable result came back.
+            remote_state_unknown = self.route == "cloud" and exc.code == 504
         except Exception as exc:  # noqa: BLE001
             error = f"{type(exc).__name__}: {exc}"
             if self.route == "cloud":
@@ -463,8 +477,6 @@ class OpenAICompatibleExecutor:
                     # The server began a response; a read failure may still
                     # leave a remote completion behind.
                     remote_state_unknown = True
-                elif isinstance(exc, urllib.error.HTTPError):
-                    remote_state_unknown = False
                 else:
                     remote_state_unknown = _uncertain_http_exception(exc)
         wall = time.perf_counter() - t0
@@ -513,9 +525,12 @@ class OpenAICompatibleExecutor:
             "ended_at": ended_at,
             "wall_seconds": round(wall, 3),
             "http_status": status,
+            "http_reason": http_reason,
             "request_sent": request_attempted,
             "response_opened": response_opened,
             "error": error,
+            "diagnostic": error,
+            "response_body": raw.decode("utf-8", "replace")[:4000],
             "usage": usage,
             "remote_state_unknown": remote_state_unknown,
         })
@@ -532,7 +547,8 @@ class OpenAICompatibleExecutor:
             remote_state_unknown=remote_state_unknown,
             paths={"prompt": str(attempt_dir / "prompt.txt"), "request": str(attempt_dir / "request.json"),
                    "response": str(attempt_dir / "response.json"), "output": str(attempt_dir / "output.txt")},
-            raw={"base_url": self.base_url, "usage": usage},
+            raw={"base_url": self.base_url, "usage": usage,
+                 "http_status": status, "http_reason": http_reason, "error": error},
         )
 
 

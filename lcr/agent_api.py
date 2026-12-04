@@ -324,6 +324,8 @@ def _public_run(result: dict, plan_id: str, run_dir: Path, cached: bool = False)
                 "stdout_path": task.get("stdout_path"),
                 "stderr_path": task.get("stderr_path"),
                 "exit_code": task.get("exit_code"),
+                "http_status": task.get("http_status"),
+                "http_reason": task.get("http_reason"),
                 "error": task.get("error"),
                 "errors": (task.get("final_validation") or {}).get("errors") or [],
                 "artifacts": task.get("artifact_dir"),

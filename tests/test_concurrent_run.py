@@ -46,6 +46,14 @@ class FakeOpenAIHandler(http.server.BaseHTTPRequestHandler):
         if type(self).state.get("drop"):
             self.connection.close()
             return
+        if type(self).state.get("mode") == "http_504":
+            body = b"upstream gateway timeout after receiving the full request"
+            self.send_response(504)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if type(self).state.get("mode") == "no_choices":
             body = json.dumps({
                 "choices": [],
@@ -141,6 +149,20 @@ class ConcurrentRunTests(unittest.TestCase):
             if plan["mode"] == "balanced":
                 return plan["plan_id"]
         raise AssertionError("no balanced plan")
+
+    def test_http_504_is_remote_unknown_and_not_resent(self):
+        plan_id = self._plan()
+        FakeOpenAIHandler.state["mode"] = "http_504"
+        first = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertEqual(first["status"], "needs_review", first)
+        self.assertTrue(first["remote_state_unknown"])
+        task = first["tasks"][0]
+        self.assertEqual(task["http_status"], 504)
+        self.assertIn("504", task["error"])
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
+        second = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertTrue(second["cached"], second)
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
 
     def test_truncated_response_is_remote_unknown_and_not_resent(self):
         plan_id = self._plan()

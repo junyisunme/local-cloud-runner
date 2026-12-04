@@ -117,6 +117,8 @@ def _public_result(result: dict, outdir: Path) -> dict:
                 "stdout_path": t.get("stdout_path"),
                 "stderr_path": t.get("stderr_path"),
                 "exit_code": t.get("exit_code"),
+                "http_status": t.get("http_status"),
+                "http_reason": t.get("http_reason"),
                 "cloud_calls": t["cloud_calls"],
                 "local_calls": t.get("local_calls"),
                 "attempts": len(t.get("attempts") or []),
