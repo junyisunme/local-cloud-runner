@@ -89,7 +89,7 @@ def config_fingerprint(config: dict) -> str:
         "scheduler": config.get("scheduler"),
         "cloud": {
             k: v for k, v in (config.get("cloud") or {}).items()
-            if k not in ("api_key", "openai")
+            if k not in ("api_key", "openai", "exe", "dsh_bin", "dsh_overlay")
         },
         "cloud_openai": {
             k: v for k, v in ((config.get("cloud") or {}).get("openai") or {}).items()

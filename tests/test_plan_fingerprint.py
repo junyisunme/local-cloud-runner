@@ -46,6 +46,22 @@ class PlanFingerprintTests(unittest.TestCase):
         result = agent_api.run({"plan_id": plan_id})
         self.assertEqual(result["status"], "material_changed")
 
+    def test_host_binary_paths_do_not_change_plan_id(self):
+        import copy
+        from lcr.plan_store import persist_bundle
+        manifest = load_manifest(ROOT / "fixtures" / "local_only" / "manifest.json")
+        config = load_config()
+        config["cloud"]["provider"] = "openai"
+        config["cloud"]["openai"].update({"base_url": "https://example.invalid/v1", "model": "fake", "api_key": "test"})
+        first_bundle = build_plan_bundle(manifest, config)
+        persist_bundle(first_bundle, manifest, config, None, local_only=False, extra_wait=30)
+        second_config = copy.deepcopy(config)
+        second_config["cloud"]["exe"] = "C:/different/host.exe"
+        second_config["cloud"]["dsh_bin"] = "C:/different/bin.js"
+        second_bundle = build_plan_bundle(manifest, second_config)
+        persist_bundle(second_bundle, manifest, second_config, None, local_only=False, extra_wait=30)
+        self.assertEqual(first_bundle["modes"]["balanced"]["plan_id"], second_bundle["modes"]["balanced"]["plan_id"])
+
     def test_acceptance_change_stales_plan_and_changes_id(self):
         manifest_path = self._script_fixture()
         planned = agent_api.plan({"manifest": str(manifest_path), "local_only": True})
