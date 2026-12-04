@@ -108,7 +108,7 @@ class Scheduler:
         finally:
             sem.release()
         ended_perf = time.perf_counter()
-        validation = validate(task, result.output, self.config)
+        validation = validate(task, result.output, self.config, result.exit_code)
         _write_json(attempt_dir / "validation.json", validation)
         if validation.get("used_cleanup") and validation.get("cleaned_output") is not None:
             _write(attempt_dir / "output.cleaned.txt", validation["cleaned_output"])
@@ -292,6 +292,9 @@ class Scheduler:
             "cloud_usage": _sum_usage(attempts, "cloud"),
             "local_usage": _sum_usage(attempts, "local"),
             "error": final.get("error") if final else None,
+            "exit_code": final.get("exit_code") if final else None,
+            "stdout_path": final.get("output_path") if final else None,
+            "stderr_path": (final.get("session_paths") or {}).get("stderr") if final else None,
             "artifact_dir": str(task_dir),
             "final_output_path": str(task_dir / f"attempt_{len(attempts):02d}" / "output.txt"),
         }

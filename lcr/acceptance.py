@@ -504,15 +504,26 @@ def validate_dev_edit(task, output: str, config: dict | None = None) -> dict:
     return result
 
 
-def validate_script(task, output: str) -> dict:
+def validate_script(task, output: str, exit_code: int | None = None) -> dict:
     result = _base_result(task)
     patterns = task.acceptance.get("stdout_contains") or []
     missing = [str(p) for p in patterns if str(p) not in (output or "")]
-    result["passed"] = bool((output or "").strip()) and not missing
+    output_ok = bool((output or "").strip()) and not missing
+    process_ok = exit_code in (None, 0)
+    result["passed"] = bool(process_ok and output_ok)
     result["score"] = 1.0 if result["passed"] else 0.0
-    result["metrics"] = {"stdout_contains": patterns, "missing": missing, "output_chars": len(output or "")}
-    result["details"] = {"note": "deterministic script output check"}
-    if not result["passed"]:
+    result["metrics"] = {
+        "stdout_contains": patterns,
+        "missing": missing,
+        "output_chars": len(output or ""),
+        "exit_code": exit_code,
+        "process_ok": process_ok,
+        "output_ok": output_ok,
+    }
+    result["details"] = {"note": "deterministic script process and output check"}
+    if not process_ok:
+        result["errors"].append(f"script exited with code {exit_code}")
+    if not output_ok:
         result["errors"].append("script output did not contain every required marker")
     return result
 
@@ -567,7 +578,7 @@ def validate_log_localization(task, output: str) -> dict:
     return result
 
 
-def validate(task, output: str, config: dict | None = None) -> dict:
+def validate(task, output: str, config: dict | None = None, exit_code: int | None = None) -> dict:
     kind = str(task.acceptance.get("kind") or task.type).lower()
     if kind == "classification":
         return validate_classification(task, output)
@@ -578,7 +589,7 @@ def validate(task, output: str, config: dict | None = None) -> dict:
     if kind == "log_localization":
         return validate_log_localization(task, output)
     if kind == "script":
-        return validate_script(task, output)
+        return validate_script(task, output, exit_code)
     if kind == "unknown":
         return validate_unknown(task, output)
     result = _base_result(task)

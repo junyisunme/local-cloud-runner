@@ -5,16 +5,37 @@ from __future__ import annotations
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import time
 import uuid
+import http.client
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .timeutil import now_iso, safe_round
+
+
+def _uncertain_http_exception(exc: Exception) -> bool:
+    """Whether a failed HTTP call may still have completed remotely."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, (ConnectionRefusedError, socket.gaierror, FileNotFoundError, ssl.SSLError)):
+        return False
+    if isinstance(exc, (TimeoutError, socket.timeout, ConnectionResetError, ConnectionAbortedError,
+                        http.client.RemoteDisconnected, http.client.IncompleteRead)):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (ConnectionRefusedError, socket.gaierror, FileNotFoundError, ssl.SSLError)):
+            return False
+        return True
+    # Once a request has been attempted, an unclassified transport failure is
+    # treated conservatively as unknown rather than resent.
+    return True
 
 
 @dataclass
@@ -331,11 +352,12 @@ class DshExecutor:
         _write(attempt_dir / "output.txt", output)
         reason = (final or {}).get("reason") or {}
         error = None
-        remote_state_unknown = bool(returncode == -1 or (returncode != 0 and not output.strip()))
+        final_confirmed = bool(final is not None and output.strip())
+        remote_state_unknown = bool(returncode == -1 or not final_confirmed)
         if returncode != 0:
             error = f"DSH exit code {returncode}" + (" (timeout)" if returncode == -1 else "")
         if not output.strip() and not error:
-            error = "DSH returned an empty final answer"
+            error = "DSH returned no final event or final answer"
         meta = {
             "engine": self.engine,
             "route": "cloud",
@@ -351,6 +373,7 @@ class DshExecutor:
             "ended_kind": reason.get("kind") if isinstance(reason, dict) else None,
             "usage": usage,
             "error": error,
+            "final_confirmed": final_confirmed,
             "remote_state_unknown": remote_state_unknown,
             "event_count": len(events),
         }
@@ -420,36 +443,50 @@ class OpenAICompatibleExecutor:
         raw = b""
         status = None
         error = None
+        request_attempted = False
+        response_opened = False
+        remote_state_unknown = False
         try:
             req = urllib.request.Request(
                 self.base_url + "/chat/completions", data=req_bytes,
                 headers=headers, method="POST",
             )
+            request_attempted = True
             with urllib.request.urlopen(req, timeout=1800) as response:
+                response_opened = True
                 status = response.status
                 raw = response.read()
         except Exception as exc:  # noqa: BLE001
             error = f"{type(exc).__name__}: {exc}"
+            if self.route == "cloud":
+                if response_opened:
+                    # The server began a response; a read failure may still
+                    # leave a remote completion behind.
+                    remote_state_unknown = True
+                elif isinstance(exc, urllib.error.HTTPError):
+                    remote_state_unknown = False
+                else:
+                    remote_state_unknown = _uncertain_http_exception(exc)
         wall = time.perf_counter() - t0
         ended_at = now_iso()
         (attempt_dir / "response.json").write_bytes(raw)
-        remote_state_unknown = False
-        if error and self.route == "cloud":
-            if isinstance(error, str):
-                text = error.lower()
-                remote_state_unknown = any(
-                    marker in text for marker in ("timed out", "timeout", "connection reset", "remote end closed", "connection aborted")
-                )
         content = ""
         usage_raw = {}
         if error is None:
             try:
                 obj = json.loads(raw.decode("utf-8"))
-                choices = obj.get("choices") or []
-                content = str(((choices[0] or {}).get("message") or {}).get("content") or "") if choices else ""
                 usage_raw = obj.get("usage") or {}
+                choices = obj.get("choices") or []
+                if not isinstance(choices, list) or not choices:
+                    error = "response has no choices"
+                    remote_state_unknown = self.route == "cloud"
+                else:
+                    content = str(((choices[0] or {}).get("message") or {}).get("content") or "")
             except Exception as exc:  # noqa: BLE001
                 error = f"decode error: {type(exc).__name__}: {exc}"
+                # A malformed/truncated body after a complete request is not a
+                # confirmed remote failure; do not retry it automatically.
+                remote_state_unknown = self.route == "cloud"
         _write(attempt_dir / "output.txt", content)
         usage = {
             "inputTokens": None,
@@ -476,6 +513,8 @@ class OpenAICompatibleExecutor:
             "ended_at": ended_at,
             "wall_seconds": round(wall, 3),
             "http_status": status,
+            "request_sent": request_attempted,
+            "response_opened": response_opened,
             "error": error,
             "usage": usage,
             "remote_state_unknown": remote_state_unknown,

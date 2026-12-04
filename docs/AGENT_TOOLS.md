@@ -67,7 +67,9 @@ deciding to submit a new plan.
 
 `needs_review` is a successful delivery with unverified semantics (for example,
 no answer key). It exits with code 3 and must not be treated as `success` by a
-dependent task. If a cloud request times out or the connection drops after the
+dependent task. Script tasks additionally require a zero process exit code;
+`stdout`, `stderr` and the raw exit code are preserved as artifact paths and
+fields, and a failed script blocks its dependent tasks. If a cloud request times out or the connection drops after the
 request was sent, the task is `needs_review` with `remote_state_unknown` even
 inside the same run; it is not retried or escalated, and unknown usage is not
 turned into zero.

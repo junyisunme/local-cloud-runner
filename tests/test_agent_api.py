@@ -97,6 +97,58 @@ class AgentApiTests(unittest.TestCase):
         finally:
             script.write_text(original, encoding="utf-8")
 
+    def test_script_nonzero_exit_fails_and_blocks_dependency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "fail.py").write_text(
+                "import sys\nprint('E-204')\nprint('boom', file=sys.stderr)\nsys.exit(1)\n",
+                encoding="utf-8",
+            )
+            (root / "dependent.py").write_text(
+                "from pathlib import Path\nPath('dependent-ran.marker').write_text('ran', encoding='utf-8')\nprint('DEP')\n",
+                encoding="utf-8",
+            )
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps({
+                "batch_id": "script-nonzero",
+                "tasks": [
+                    {
+                        "id": "fail-script", "type": "script", "title": "fail",
+                        "instruction": "run fail", "script": {"path": "fail.py"},
+                        "acceptance": {"kind": "script", "stdout_contains": ["E-204"]},
+                        "delivery": {},
+                    },
+                    {
+                        "id": "dependent", "type": "script", "title": "dependent",
+                        "instruction": "should not run", "script": {"path": "dependent.py"},
+                        "acceptance": {"kind": "script", "stdout_contains": ["DEP"]},
+                        "delivery": {}, "dependencies": ["fail-script"],
+                    },
+                ],
+            }, ensure_ascii=False), encoding="utf-8")
+            planned = agent_api.plan({"manifest": str(manifest_path), "local_only": True})
+            result = agent_api.run({"plan_id": planned["plans"][2]["plan_id"]})
+            self.assertFalse((root / "dependent-ran.marker").exists())
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["exit_code"], 2)
+        tasks = {t["id"]: t for t in result["tasks"]}
+        failed = tasks["fail-script"]
+        blocked = tasks["dependent"]
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["exit_code"], 1)
+        self.assertEqual(Path(failed["stdout_path"]).read_text(encoding="utf-8").strip(), "E-204")
+        self.assertIn("boom", Path(failed["stderr_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertEqual(blocked["cloud_calls"], 0)
+        self.assertEqual(blocked["attempts"], 0)
+        self.assertEqual(blocked["output_path"], None)
+
+    def test_script_exit_zero_still_succeeds(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        result = agent_api.run({"plan_id": planned["plans"][2]["plan_id"]})
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["exit_code"], 0)
+
     def test_configured_missing_key_is_reported_before_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             manifest_path = Path(tmp) / "manifest.json"

@@ -46,6 +46,35 @@ class FakeOpenAIHandler(http.server.BaseHTTPRequestHandler):
         if type(self).state.get("drop"):
             self.connection.close()
             return
+        if type(self).state.get("mode") == "no_choices":
+            body = json.dumps({
+                "choices": [],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15,
+                          "prompt_tokens_details": {"cached_tokens": 2}},
+            }, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if type(self).state.get("mode") == "invalid_json":
+            body = b"not valid json"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if type(self).state.get("mode") == "truncate":
+            body = b'{"choices":[{"message":{"content":"partial'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body) + 100))
+            self.end_headers()
+            self.wfile.write(body)
+            self.connection.close()
+            return
         time.sleep(float(type(self).state.get("delay", 0)))
         payload = json.dumps({
             "choices": [{"message": {"content": '[{"id":"X1","label":"提取"}]'}, "finish_reason": "stop"}],
@@ -112,6 +141,39 @@ class ConcurrentRunTests(unittest.TestCase):
             if plan["mode"] == "balanced":
                 return plan["plan_id"]
         raise AssertionError("no balanced plan")
+
+    def test_truncated_response_is_remote_unknown_and_not_resent(self):
+        plan_id = self._plan()
+        FakeOpenAIHandler.state["mode"] = "truncate"
+        first = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertEqual(first["status"], "needs_review", first)
+        self.assertTrue(first["remote_state_unknown"])
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
+        second = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertTrue(second["cached"], second)
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
+
+    def test_invalid_json_response_is_remote_unknown_and_not_resent(self):
+        plan_id = self._plan()
+        FakeOpenAIHandler.state["mode"] = "invalid_json"
+        first = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertEqual(first["status"], "needs_review", first)
+        self.assertTrue(first["remote_state_unknown"])
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
+        second = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertTrue(second["cached"], second)
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
+
+    def test_no_choices_response_keeps_known_usage_but_needs_review(self):
+        plan_id = self._plan()
+        FakeOpenAIHandler.state["mode"] = "no_choices"
+        first = agent_api.run({"plan_id": plan_id, "config": str(self.config)})
+        self.assertEqual(first["status"], "needs_review", first)
+        self.assertTrue(first["remote_state_unknown"])
+        self.assertEqual(first["cloud_usage"]["new_input"], 8)
+        self.assertEqual(first["cloud_usage"]["cache_read"], 2)
+        self.assertEqual(first["cloud_usage"]["output"], 5)
+        self.assertEqual(FakeOpenAIHandler.state["count"], 1)
 
     def test_openai_usage_is_normalised(self):
         plan_id = self._plan()
