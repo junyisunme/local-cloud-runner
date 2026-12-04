@@ -347,7 +347,8 @@ def run(args: dict) -> dict:
         }
 
     local_ok, local_detail = local_endpoint_health(config)
-    if not local_ok:
+    uses_local = any(task.get("route") == "local" for task in record.get("plan", {}).get("tasks", []))
+    if uses_local and not local_ok:
         return {"status": "local_endpoint_unavailable", "plan_id": plan_id, "error": local_detail}
     if record.get("plan", {}).get("allow_cloud", True) and record.get("estimated", {}).get("cloud_calls", 0):
         cloud_ok, cloud_reason = cloud_available(config)

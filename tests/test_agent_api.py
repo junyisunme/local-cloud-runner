@@ -42,6 +42,36 @@ class AgentApiTests(unittest.TestCase):
         self.assertTrue(second["cached"])
         self.assertEqual(second["cloud_calls"], 0)
 
+    def test_plan_ids_are_stable_for_same_inputs(self):
+        first = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        second = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        self.assertEqual(
+            [p["plan_id"] for p in first["plans"]],
+            [p["plan_id"] for p in second["plans"]],
+        )
+
+    def test_material_change_blocks_execution(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        plan_id = planned["plans"][2]["plan_id"]
+        script = ROOT / "fixtures" / "script_demo" / "check.py"
+        original = script.read_text(encoding="utf-8")
+        try:
+            script.write_text(original + "\n# changed\n", encoding="utf-8")
+            result = agent_api.run({"plan_id": plan_id})
+        finally:
+            script.write_text(original, encoding="utf-8")
+        self.assertEqual(result["status"], "material_changed")
+
+    def test_endpoint_unavailable_is_reported_without_cloud_fallback(self):
+        config = load_config()
+        config["local"]["endpoint"] = "http://127.0.0.1:1/api/chat"
+        config_path = Path(self.tmp.name) / "bad-endpoint.json"
+        config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        planned = agent_api.plan({"manifest": str(ROOT / "fixtures" / "local_only" / "manifest.json"), "local_only": True, "config": str(config_path)})
+        plan_id = planned["plans"][2]["plan_id"]
+        result = agent_api.run({"plan_id": plan_id, "config": str(config_path)})
+        self.assertEqual(result["status"], "local_endpoint_unavailable")
+
     def test_unknown_plan_id_is_reported(self):
         result = agent_api.run({"plan_id": "plan-does-not-exist"})
         self.assertEqual(result["status"], "plan_not_found")
