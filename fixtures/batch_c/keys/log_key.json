@@ -1,0 +1,6 @@
+{
+  "answer": "E-204",
+  "stale": ["E-198", "E-190"],
+  "cascade": ["E-210", "E-211", "E-212"],
+  "note": "E-198 is explicitly marked STALE; E-210/E-211/E-212 are cascading errors caused by E-204."
+}

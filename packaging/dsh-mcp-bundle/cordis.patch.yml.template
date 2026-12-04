@@ -1,0 +1,18 @@
+- insert:
+    - id: local-cloud-runner-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: lcr
+        transport: stdio
+        command: __LCR_PYTHON__
+        args:
+          - '-X'
+          - 'utf8'
+          - '__LCR_HOME__/mcp_server.py'
+        cwd: '__LCR_HOME__'
+        env:
+          PYTHONUTF8: '1'
+          LCR_HOME: '__LCR_HOME__'
+        failOnStartupError: true
+        toolCallTimeoutMs: 900000
+        startupTimeoutMs: 30000

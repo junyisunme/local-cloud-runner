@@ -1,0 +1,10 @@
+{
+  "id": "dev_log",
+  "type": "log_localization",
+  "title": "开发日志定位：区分过期错误与根因",
+  "instruction": "阅读下面的构建日志，找出导致后续告警的真正根因错误编号。只输出 JSON 对象，格式为 {\"culprit\":\"E-xxx\"}，不要解释。",
+  "log": "09:58 [INFO] build start project=orchard\n10:01 [WARN] E-190 cache miss; retry ok\n10:03 [INFO] config loaded from /srv/orchard/config.yaml\n10:05 [WARN] E-198 old release R-198 checksum mismatch; record marked STALE at 10:09, superseded by R-204\n10:07 [INFO] deploy step 1/4\n10:08 [WARN] E-201 disk usage 71%; not causal\n10:09 [INFO] release R-204 selected\n10:10 [ERROR] E-204 config key feature.orchard.retry_budget missing\n10:11 [ERROR] E-210 worker pool failed after retry budget unavailable; caused_by=E-204\n10:12 [ERROR] E-211 health check failed; caused_by=E-210\n10:13 [WARN] E-198 old checksum warning repeated; still STALE, ignore\n10:14 [ERROR] E-212 rollout aborted after cascading health failures; caused_by=E-211\n10:15 [INFO] rollback started\n",
+  "answer": "E-204",
+  "stale": ["E-198", "E-190"],
+  "cascade": ["E-210", "E-211", "E-212"]
+}

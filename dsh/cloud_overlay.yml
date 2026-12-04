@@ -1,0 +1,20 @@
+# Reused from the earlier local-delegation experiment's verified overlay
+# (2026-12-04) so the DSH headless account route stays the same.
+# No secrets are stored here.
+#
+# 1) Re-enable the account sign-in service that the shipped headless bundle
+#    disables (it assumes launch-time API keys only).
+# 2) Point the default model route at the same configured provider/model as the
+#    desktop profile: deepseek-account / deepseek-flash / reasoning high.
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+    reasoningEffort: high

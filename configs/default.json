@@ -1,0 +1,247 @@
+{
+  "schema_version": "0.2",
+  "local": {
+    "provider": "ollama",
+    "service_id": null,
+    "endpoint": "http://127.0.0.1:11434/api/chat",
+    "ps_endpoint": "http://127.0.0.1:11434/api/ps",
+    "default_model": "qwen3.5:4b",
+    "openai": {
+      "base_url": "http://127.0.0.1:1234/v1",
+      "model": "",
+      "api_key_env": "LCR_LOCAL_API_KEY",
+      "api_key": "",
+      "num_ctx": 8192,
+      "num_predict": 2048,
+      "extra_body": {}
+    },
+    "models": {
+      "qwen3.5:4b": {
+        "num_ctx": 8192,
+        "num_predict": 2048,
+        "keep_alive": "30m",
+        "label": "qwen3.5:4b"
+      },
+      "qwen3.5:9b": {
+        "num_ctx": 8192,
+        "num_predict": 2048,
+        "keep_alive": "30m",
+        "label": "qwen3.5:9b"
+      },
+      "gemma4:12b": {
+        "num_ctx": 8192,
+        "num_predict": 2048,
+        "keep_alive": "30m",
+        "label": "gemma4:12b"
+      }
+    },
+    "cold_start_seconds": 2.8,
+    "max_concurrency": 1
+  },
+  "cloud": {
+    "engine": "dsh-headless",
+    "provider": "dsh-headless",
+    "account_provider": "deepseek-account",
+    "exe": "",
+    "dsh_bin": "",
+    "overlay": "dsh/cloud_overlay.yml",
+    "model": "deepseek-flash",
+    "reasoning_effort": "high",
+    "startup_seconds": 0.0,
+    "max_concurrency": 4,
+    "workspace": "runs/_cloud_workspace",
+    "artifact_tokens_per_local_dep": 400,
+    "artifact_seconds_per_local_dep": 0.5,
+    "prompt_guard": "请只依据本条消息中提供的材料完成任务；不要读取或写入任何文件，不要调用工具。",
+    "openai": {
+      "base_url": "",
+      "model": "",
+      "api_key_env": "LCR_CLOUD_API_KEY",
+      "api_key": "",
+      "num_predict": 2048,
+      "extra_body": {}
+    }
+  },
+  "scheduler": {
+    "local_concurrency": 1,
+    "cloud_concurrency": 4,
+    "default_balanced_extra_wait_seconds": 30,
+    "economy_max_extra_wait_seconds": null,
+    "max_attempts": 2,
+    "max_escalations": 1
+  },
+  "script": {
+    "seconds": 0.05
+  },
+  "cost": {
+    "currency": "unknown",
+    "cash_amount": "unknown",
+    "note": "Subscription account: no reliable per-token cash price. Amount is unknown, never 0. Compare observable token quotas only.",
+    "quota_proxy_weights": {
+      "new_input": 1.0,
+      "output": 3.0,
+      "cache_read": 0.1
+    }
+  },
+  "calibration": {
+    "scale_items": 20,
+    "rework_seconds_per_failed_attempt": 5.0,
+    "uncalibrated_local": {
+      "quality": 0.9,
+      "seconds": 10.0,
+      "calibrated": false,
+      "usage": null,
+      "evidence": "no model-specific calibration for this task type; conservative 0.90 estimate, kept below the 0.95 default gate"
+    },
+    "profiles": {
+      "classification": {
+        "scale_items": 20,
+        "source": "2026-12-04 local-delegation-exp: qwen3.5:4b 20/20 in 7.10s; deepseek-flash 20/20 in 4.01s. Same task type, new material; not re-calibrated per item.",
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 1.0,
+            "calibrated": true,
+            "seconds": 7.1,
+            "usage": null,
+            "evidence": "prior 20-item run 20/20, 7.10s, no retry"
+          },
+          "local:qwen3.5:9b": {
+            "quality": 1.0,
+            "calibrated": true,
+            "seconds": 12.79,
+            "usage": null,
+            "evidence": "prior 20-item run 20/20, 12.79s, no retry"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 1.0,
+            "calibrated": true,
+            "seconds": 4.01,
+            "usage": {
+              "new_input": 1405,
+              "output": 597,
+              "cache_read": 5888
+            },
+            "evidence": "prior 20-item run 20/20, 4.01s, one DSH headless call"
+          }
+        }
+      },
+      "qa": {
+        "scale_items": 1,
+        "source": "2026-12-04 local-delegation-exp: cloud direct short-material QA 10/10 in 9.58s. Local routes were summary-then-cloud, 7/10 and 8/10; no calibrated direct local QA result.",
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 0.6,
+            "calibrated": false,
+            "seconds": 7.0,
+            "usage": null,
+            "evidence": "NOT direct QA: prior 4B summary path first answer 7/10; excluded by quality gate"
+          },
+          "local:qwen3.5:9b": {
+            "quality": 0.6,
+            "calibrated": false,
+            "seconds": 9.0,
+            "usage": null,
+            "evidence": "NOT direct QA: prior 9B summary path first answer 8/10; excluded by quality gate"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 1.0,
+            "calibrated": true,
+            "seconds": 9.58,
+            "usage": {
+              "new_input": 1165,
+              "output": 1609,
+              "cache_read": 5888
+            },
+            "evidence": "prior direct short-material QA 10/10, 9.58s, one DSH headless call"
+          }
+        }
+      },
+      "rewrite": {
+        "scale_items": 1,
+        "source": "Capability bank rewrite is the primary source; these are conservative planning fallbacks.",
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 0.9,
+            "calibrated": false,
+            "seconds": 12.0,
+            "usage": null,
+            "evidence": "uncalibrated rewrite fallback; capability store overrides when measured"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 0.95,
+            "calibrated": false,
+            "seconds": 12.0,
+            "usage": {"new_input": 1000, "output": 900, "cache_read": 5888},
+            "evidence": "conservative cloud rewrite estimate; not a real budget"
+          }
+        }
+      },
+      "log_localization": {
+        "scale_items": 1,
+        "source": "Capability bank dev_log is the primary source; cloud estimate is conservative.",
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 0.9,
+            "calibrated": false,
+            "seconds": 5.0,
+            "usage": null,
+            "evidence": "uncalibrated log-localization fallback; capability store overrides when measured"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 1.0,
+            "calibrated": false,
+            "seconds": 6.0,
+            "usage": {"new_input": 800, "output": 300, "cache_read": 5888},
+            "evidence": "conservative cloud log-localization estimate; not a real budget"
+          }
+        }
+      },
+      "dev_edit": {
+        "scale_items": 1,
+        "min_quality": 0.95,
+        "source": "Capability dev_project is the primary source; untested local models are not main-dev qualified.",
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 0.5,
+            "calibrated": false,
+            "seconds": 20.0,
+            "usage": null,
+            "evidence": "no dev-edit test for this model; conservative 0.50"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 0.95,
+            "calibrated": false,
+            "seconds": 25.0,
+            "usage": {"new_input": 2500, "output": 1200, "cache_read": 5888},
+            "evidence": "conservative cloud dev-edit estimate; cloud is the default before local qualification"
+          }
+        }
+      },
+      "unknown": {
+        "scale_items": 1,
+        "source": "No calibration. Conservative default: cloud route, needs review.",
+        "min_quality": 0.8,
+        "routes": {
+          "local:qwen3.5:4b": {
+            "quality": 0.5,
+            "calibrated": false,
+            "seconds": 10.0,
+            "usage": null,
+            "evidence": "uncalibrated local default"
+          },
+          "cloud:deepseek-flash": {
+            "quality": 0.85,
+            "calibrated": false,
+            "seconds": 12.0,
+            "usage": {
+              "new_input": 1200,
+              "output": 1600,
+              "cache_read": 5888
+            },
+            "evidence": "uncalibrated conservative cloud default"
+          }
+        }
+      }
+    }
+  }
+}

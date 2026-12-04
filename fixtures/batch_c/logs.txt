@@ -1,0 +1,13 @@
+09:58 [INFO] build start project=orchard
+10:01 [WARN] E-190 cache miss; retry ok
+10:03 [INFO] config loaded from /srv/orchard/config.yaml
+10:05 [WARN] E-198 old release R-198 checksum mismatch; record marked STALE at 10:09, superseded by R-204
+10:07 [INFO] deploy step 1/4
+10:08 [WARN] E-201 disk usage 71%; not causal
+10:09 [INFO] release R-204 selected
+10:10 [ERROR] E-204 config key feature.orchard.retry_budget missing
+10:11 [ERROR] E-210 worker pool failed after retry budget unavailable; caused_by=E-204
+10:12 [ERROR] E-211 health check failed; caused_by=E-210
+10:13 [WARN] E-198 old checksum warning repeated; still STALE, ignore
+10:14 [ERROR] E-212 rollout aborted after cascading health failures; caused_by=E-211
+10:15 [INFO] rollback started

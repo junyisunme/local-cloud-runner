@@ -1,0 +1,49 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "batch-a",
+  "title": "Batch A: 20-item classification + independent short QA",
+  "description": "One local-friendly classification batch and one short-material QA task. They are independent and can overlap. The QA key contains the independent answers; no key text is sent to any model.",
+  "tasks": [
+    {
+      "id": "classify-a",
+      "type": "classification",
+      "title": "20 条请求动作分类",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。一次返回全部记录，严格输出 JSON 数组，每条只有 id 和 label 两个字段，保留原始 ID。",
+      "material": {
+        "path": "materials/classify_items.json"
+      },
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10", "A11", "A12", "A13", "A14", "A15", "A16", "A17", "A18", "A19", "A20"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {
+        "kind": "classification",
+        "key_path": "keys/classify_key.json"
+      },
+      "size": {"items": 20},
+      "dependencies": []
+    },
+    {
+      "id": "qa-a",
+      "type": "qa",
+      "title": "短材料事实问答（4 问）",
+      "instruction": "只依据材料回答问题。每个答案给出明确结论；即使材料里出现了某个数字，也要判断最终应采信哪个。问题：\n1. 活动暂定哪一天？批准人是谁？截至12月4日是否已批准？\n2. 预算总额和场地费分别是多少？\n3. 筹备组最终按多少人准备？依据是什么？\n4. 如果提前2天取消，押金退多少？",
+      "material": {
+        "path": "materials/qa_material.md"
+      },
+      "delivery": {
+        "format": "json_object",
+        "answers": ["Q1", "Q2", "Q3", "Q4"],
+        "min_score": 4
+      },
+      "acceptance": {
+        "kind": "qa",
+        "key_path": "keys/qa_key.json"
+      },
+      "size": {"items": 1},
+      "dependencies": []
+    }
+  ]
+}

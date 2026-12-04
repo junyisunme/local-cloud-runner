@@ -1,0 +1,20 @@
+# private runtime state and generated artifacts
+runs/
+state/
+reports/
+dist/
+*.zip
+
+# generated machine-specific DSH bundle
+packaging/dsh-mcp-bundle/cordis.patch.yml
+
+# credentials / local overrides
+.env
+.env.*
+configs/*.local.json
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+.idea/

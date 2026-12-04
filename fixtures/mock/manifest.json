@@ -1,0 +1,67 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "mock-b",
+  "title": "Mock Batch B: scheduling-only fixture (not a real run)",
+  "description": "Same three classification queues + short QA as Batch B, executed by the controllable mock executor. Timings are compressed so scheduler tests are fast.",
+  "tasks": [
+    {
+      "id": "classify-b1",
+      "type": "classification",
+      "title": "分类批次 B1（模拟）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。严格输出 JSON 数组，每条只有 id 和 label。",
+      "material": {"path": "../batch_b/materials/classify_b1.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18", "B19", "B20"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "../batch_b/keys/classify_b1_key.json"},
+      "size": {"items": 20}
+    },
+    {
+      "id": "classify-b2",
+      "type": "classification",
+      "title": "分类批次 B2（模拟）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。严格输出 JSON 数组，每条只有 id 和 label。",
+      "material": {"path": "../batch_b/materials/classify_b2.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B21", "B22", "B23", "B24", "B25", "B26", "B27", "B28", "B29", "B30", "B31", "B32", "B33", "B34", "B35", "B36", "B37", "B38", "B39", "B40"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "../batch_b/keys/classify_b2_key.json"},
+      "size": {"items": 20}
+    },
+    {
+      "id": "classify-b3",
+      "type": "classification",
+      "title": "分类批次 B3（模拟）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。严格输出 JSON 数组，每条只有 id 和 label。",
+      "material": {"path": "../batch_b/materials/classify_b3.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B41", "B42", "B43", "B44", "B45", "B46", "B47", "B48", "B49", "B50", "B51", "B52", "B53", "B54", "B55", "B56", "B57", "B58", "B59", "B60"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "../batch_b/keys/classify_b3_key.json"},
+      "size": {"items": 20}
+    },
+    {
+      "id": "qa-b",
+      "type": "qa",
+      "title": "短材料事实问答 B（模拟）",
+      "instruction": "只依据材料回答问题。给出明确结论，严格按 JSON 输出。问题：1. 试运行哪一天开始？谁批准？当前是否已批准？2. 预算和设备改造多少？3. 第一周开放几楼？二楼何时开放？4. 个人支付和补贴多少？",
+      "material": {"path": "../batch_b/materials/qa_material.md"},
+      "delivery": {
+        "format": "json_object",
+        "answers": ["Q1", "Q2", "Q3", "Q4"],
+        "min_score": 4
+      },
+      "acceptance": {"kind": "qa", "key_path": "../batch_b/keys/qa_key.json"},
+      "size": {"items": 1}
+    }
+  ]
+}

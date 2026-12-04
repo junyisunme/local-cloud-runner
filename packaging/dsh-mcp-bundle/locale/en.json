@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Local-cloud-runner",
+    "description": "Measure local models and route a batch across local and cloud executors.",
+    "detail": "docs/DETAIL.md"
+  }
+}

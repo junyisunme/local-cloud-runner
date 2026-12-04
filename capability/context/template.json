@@ -1,0 +1,28 @@
+{
+  "id": "context_probe",
+  "type": "context_probe",
+  "title": "有效上下文探针：在长材料中定位当前决定",
+  "question": "根据完整材料，当前有效发布批次是什么？只输出 JSON 对象 {\"answer\":\"R-xxx\"}，不要解释。",
+  "target_answer": "R-204",
+  "target_line": "10:44 [DECISION] 当前有效发布批次是 R-204；R-198 已作废，后续告警都按 R-204 的配置处理。",
+  "stale_lines": [
+    "09:10 [STALE] 早期记录曾写发布批次 R-198；该记录已被 10:44 的决定取代。",
+    "09:25 [STALE] 旧缓存仍显示 R-198，但缓存已在 10:44 后失效。"
+  ],
+  "cascade_lines": [
+    "10:46 [ERROR] 告警 E-11 与 E-12 由 R-204 配置缺失触发，并非独立故障。",
+    "10:47 [ERROR] E-13 health check failed because E-12 was unresolved.",
+    "10:48 [ERROR] E-14 rollout aborted after E-13; root chain starts at R-204 config."
+  ],
+  "filler": [
+    "项目例行记录：值班人员完成巡检，未发现新的独立故障；所有时间戳均为本地时间。",
+    "构建系统继续收集指标，日志级别为 INFO/WARN/ERROR；历史记录按时间顺序归档。",
+    "维护窗口内只允许读取配置，不允许改变发布批次；变更必须由发布负责人确认。",
+    "监控面板显示若干告警，但部分告警来自同一根因的连锁反应，需先定位最早的有效决定。",
+    "值班手册要求先排除已标记为过期的记录，再检查当前批次的配置差异。",
+    "巡检记录包含磁盘、网络、进程和配置四类信息；与当前问题无关的项已标注为无因果。"
+  ],
+  "levels_chars": [1500, 5000, 10000],
+  "positions": ["start", "mid", "end"],
+  "over_level_chars": 18000
+}

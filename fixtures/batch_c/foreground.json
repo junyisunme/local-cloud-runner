@@ -1,0 +1,36 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "batch-c-foreground",
+  "title": "Batch C foreground solo: dev edit then cloud log localization",
+  "description": "Foreground baseline: one developer task and then the log-localization task, both on cloud, sequential. Same dev project and log as batch-c-hybrid.",
+  "tasks": [
+    {
+      "id": "dev-task",
+      "type": "dev_edit",
+      "title": "修复统计函数（独立测试验收）",
+      "instruction": "读取下面的隔离小项目，按 README 的需求修复 stats.py：空字符串、None 和缺失 label 都应跳过，其余行为不变。只修改 stats.py，不修改测试，不改变 summarize_counts 的签名。",
+      "project": "../dev_task",
+      "delivery": {
+        "format": "json_object",
+        "files": ["stats.py"],
+        "required_symbols": ["def summarize_counts"]
+      },
+      "acceptance": {"kind": "dev_edit"},
+      "size": {"items": 1},
+      "dependencies": [],
+      "local_allowed": true
+    },
+    {
+      "id": "log-task",
+      "type": "log_localization",
+      "title": "开发日志定位（前台串行）",
+      "instruction": "阅读下面的构建日志，找出导致后续告警的真正根因错误编号。只输出 JSON 对象 {\"culprit\":\"E-xxx\"}，不要解释。",
+      "material": {"path": "../batch_c/logs.txt"},
+      "delivery": {"format": "json_object", "answer_id": "culprit"},
+      "acceptance": {"kind": "log_localization", "key_path": "../batch_c/keys/log_key.json"},
+      "size": {"items": 1},
+      "dependencies": ["dev-task"],
+      "local_allowed": false
+    }
+  ]
+}

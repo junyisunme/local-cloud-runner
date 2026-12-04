@@ -1,0 +1,71 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "batch-b",
+  "title": "Batch B: three independent classification queues + short QA",
+  "description": "Three independent 20-item classification batches create a queue on the single local GPU. The QA task is independent of all three. The same plan engine is used as for Batch A.",
+  "tasks": [
+    {
+      "id": "classify-b1",
+      "type": "classification",
+      "title": "分类批次 B1（20 条）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。一次返回全部记录，严格输出 JSON 数组，每条只有 id 和 label 两个字段，保留原始 ID。",
+      "material": {"path": "materials/classify_b1.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18", "B19", "B20"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "keys/classify_b1_key.json"},
+      "size": {"items": 20},
+      "dependencies": []
+    },
+    {
+      "id": "classify-b2",
+      "type": "classification",
+      "title": "分类批次 B2（20 条）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。一次返回全部记录，严格输出 JSON 数组，每条只有 id 和 label 两个字段，保留原始 ID。",
+      "material": {"path": "materials/classify_b2.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B21", "B22", "B23", "B24", "B25", "B26", "B27", "B28", "B29", "B30", "B31", "B32", "B33", "B34", "B35", "B36", "B37", "B38", "B39", "B40"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "keys/classify_b2_key.json"},
+      "size": {"items": 20},
+      "dependencies": []
+    },
+    {
+      "id": "classify-b3",
+      "type": "classification",
+      "title": "分类批次 B3（20 条）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。一次返回全部记录，严格输出 JSON 数组，每条只有 id 和 label 两个字段，保留原始 ID。",
+      "material": {"path": "materials/classify_b3.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["B41", "B42", "B43", "B44", "B45", "B46", "B47", "B48", "B49", "B50", "B51", "B52", "B53", "B54", "B55", "B56", "B57", "B58", "B59", "B60"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification", "key_path": "keys/classify_b3_key.json"},
+      "size": {"items": 20},
+      "dependencies": []
+    },
+    {
+      "id": "qa-b",
+      "type": "qa",
+      "title": "短材料事实问答 B（4 问）",
+      "instruction": "只依据材料回答问题。每个答案给出明确结论；即使材料里出现了某个数字，也要判断最终应采信哪个。问题：\n1. 试运行哪一天开始？最终批准人是谁？当前是否已批准？\n2. 试运行预算多少？设备改造多少？\n3. 试运行第一周开放几楼？二楼何时开放？\n4. 每餐个人支付多少？园区补贴多少？",
+      "material": {"path": "materials/qa_material.md"},
+      "delivery": {
+        "format": "json_object",
+        "answers": ["Q1", "Q2", "Q3", "Q4"],
+        "min_score": 4
+      },
+      "acceptance": {"kind": "qa", "key_path": "keys/qa_key.json"},
+      "size": {"items": 1},
+      "dependencies": []
+    }
+  ]
+}

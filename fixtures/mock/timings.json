@@ -1,0 +1,12 @@
+{
+  "speed": 0.02,
+  "types": {
+    "classification": {"local": 7.1, "cloud": 4.01},
+    "qa": {"local": 7.0, "cloud": 9.58}
+  },
+  "cloud_usage": {
+    "classification": [1405, 597, 5888],
+    "qa": [1165, 1609, 5888]
+  },
+  "fail_first": {}
+}

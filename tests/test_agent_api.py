@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from lcr import agent_api
+from lcr.config import load_config
+from lcr.plan_store import material_fingerprint, state_dir
+from lcr.manifest import load_manifest
+
+
+class AgentApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="lcr-agent-")
+        self.old_state = os.environ.get("LCR_STATE_DIR")
+        os.environ["LCR_STATE_DIR"] = str(Path(self.tmp.name) / "state")
+        self.manifest = str(ROOT / "fixtures" / "script_demo" / "manifest.json")
+
+    def tearDown(self):
+        if self.old_state is None:
+            os.environ.pop("LCR_STATE_DIR", None)
+        else:
+            os.environ["LCR_STATE_DIR"] = self.old_state
+        self.tmp.cleanup()
+
+    def test_plan_then_run_then_duplicate_reuses_result(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        self.assertEqual(planned["status"], "ok")
+        plan_id = planned["plans"][2]["plan_id"]
+        first = agent_api.run({"plan_id": plan_id})
+        self.assertEqual(first["status"], "ok")
+        self.assertFalse(first["cached"])
+        self.assertEqual(first["cloud_calls"], 0)
+        second = agent_api.run({"plan_id": plan_id})
+        self.assertTrue(second["cached"])
+        self.assertEqual(second["cloud_calls"], 0)
+
+    def test_unknown_plan_id_is_reported(self):
+        result = agent_api.run({"plan_id": "plan-does-not-exist"})
+        self.assertEqual(result["status"], "plan_not_found")
+
+    def test_started_but_unpersisted_run_is_remote_state_unknown(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True, "extra_wait": "1s"})
+        plan_id = planned["plans"][2]["plan_id"]
+        from lcr.plan_store import write_intent
+        write_intent(plan_id, {"status": "running", "plan_id": plan_id})
+        result = agent_api.run({"plan_id": plan_id})
+        self.assertEqual(result["status"], "remote_state_unknown")
+        self.assertIn("refusing automatic resend", result["error"])
+
+    def test_material_fingerprint_changes(self):
+        manifest = load_manifest(ROOT / "fixtures" / "script_demo" / "manifest.json")
+        before = material_fingerprint(manifest)
+        script = ROOT / "fixtures" / "script_demo" / "check.py"
+        original = script.read_text(encoding="utf-8")
+        try:
+            script.write_text(original + "\n# probe\n", encoding="utf-8")
+            after = material_fingerprint(manifest)
+            self.assertNotEqual(before, after)
+        finally:
+            script.write_text(original, encoding="utf-8")
+
+    def test_capability_show_does_not_run_tests(self):
+        # It only reads state; no model probe is involved.
+        result = agent_api.capabilities({"action": "show"})
+        self.assertIn(result["status"], ("ok", "no_record"))
+        if result["status"] == "ok":
+            for model in result["summary"]["models"]:
+                self.assertNotIn("rows", model)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

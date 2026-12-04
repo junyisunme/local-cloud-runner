@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-cloud-runner"
+version = "0.3.0b1"
+description = "Agent-facing local/cloud task router with measured local-model capabilities"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+lcr = "lcr.cli:main"
+lcr-mcp = "mcp_server:main"
+
+[tool.setuptools]
+packages = ["lcr"]
+py-modules = ["mcp_server"]

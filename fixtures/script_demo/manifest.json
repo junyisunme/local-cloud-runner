@@ -1,0 +1,17 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "script-demo",
+  "title": "Deterministic script-first demo",
+  "description": "A mechanical step is executed by a local script, not a model. The planner exposes only the script route for this task.",
+  "tasks": [
+    {
+      "id": "script-check",
+      "type": "script",
+      "title": "日志根因的机械预检",
+      "instruction": "用确定性脚本检查日志中的缺失配置键。",
+      "script": {"path": "check.py", "args": ["../batch_c/logs.txt"]},
+      "acceptance": {"kind": "script", "stdout_contains": ["E-204"]},
+      "size": {"items": 1}
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "本地/云端调度器",
+    "description": "测量本机模型能力，并把一批任务分配到本地与云端执行器。",
+    "detail": "docs/DETAIL.md"
+  }
+}
