@@ -1,4 +1,4 @@
-# Unkeyed 20-item classification: real public result
+﻿# Unkeyed 20-item classification: real public result
 
 Input: `fixtures/no_answer/materials/items.json`  
 Manifest: `fixtures/no_answer/manifest.json`  
@@ -13,10 +13,10 @@ Answer key: **none provided**.
 {
   "status": "needs_review",
   "exit_code": 3,
-  "plan_id": "plan-d9a9cb141580825f",
-  "wall_seconds": 4.559,
+  "plan_id": "plan-0fc17225ba85fa71",
+  "wall_seconds": 4.214,
   "cloud_calls": 0,
-  "local_usage": {"new_input": 620, "output": 324, "cache_read": 616, "usage_complete": true},
+  "local_usage": {"new_input": 620, "output": 204, "cache_read": 616, "usage_complete": true},
   "cloud_usage": {"new_input": 0, "output": 0, "cache_read": 0, "usage_complete": true},
   "status_counts": {"success": 0, "needs_review": 1, "failed": 0, "blocked": 0},
   "remote_state_unknown": false,
@@ -44,10 +44,10 @@ Answer key: **none provided**.
       "wrong_labels": {}
     },
     "cloud_calls": 0,
-    "local_usage": {"new_input": 620, "output": 324, "cache_read": 616, "usage_complete": true},
+    "local_usage": {"new_input": 620, "output": 204, "cache_read": 616, "usage_complete": true},
     "remote_state_unknown": false,
     "errors": [],
-    "output_path": "<repo>/state/runs/plan-d9a9cb141580825f/tasks/classify-20/attempt_01/output.txt"
+    "output_path": "<repo>/state/runs/plan-0fc17225ba85fa71/tasks/classify-20/attempt_01/output.txt"
   }]
 }
 ```
@@ -89,3 +89,4 @@ calls for the same condition.
 The upper Agent can read `output_path` directly. Structural checks show complete
 ID coverage, no duplicates, no extra IDs and legal labels. Semantic correctness
 is **unverified** because the user supplied no answer key.
+
