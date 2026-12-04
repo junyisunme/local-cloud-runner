@@ -26,6 +26,18 @@ from lcr.probes import (
 from lcr.scheduler import Scheduler
 
 
+def planner_config():
+    c = load_config()
+    c["cloud"]["provider"] = "openai"
+    c["cloud"]["openai"].update({
+        "base_url": "https://example.invalid/v1",
+        "model": "fake-cloud",
+        "api_key": "test-only-key",
+        "api_key_env": "LCR_TEST_CLOUD_KEY",
+    })
+    return c
+
+
 class CapabilityMathTests(unittest.TestCase):
     def test_classification_scoring(self):
         bank = load_json(ROOT / "capability" / "bank" / "classification.json")
@@ -76,7 +88,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertEqual(args.mode, "balanced")
 
     def test_simulated_high_capability_local_profile_changes_plan(self):
-        config = load_config()
+        config = planner_config()
         store = {}
         add_simulated_profile(store, "sim-32b")
         manifest = load_manifest(ROOT / "fixtures" / "batch_c" / "hybrid.json")
@@ -92,7 +104,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertTrue(caps["qualifications"]["dev_edit_semantic"])
 
     def test_local_4b_dev_edit_stays_cloud_when_capability_says_failed(self):
-        config = load_config()
+        config = planner_config()
         store = {
             "models": {
                 "qwen3.5:4b": {
@@ -112,7 +124,7 @@ class CapabilityPlannerTests(unittest.TestCase):
     def test_cloud_dependency_on_local_artifact_has_overhead(self):
         from lcr.estimation import build_options
         from lcr.planner import schedule_assignment
-        config = load_config()
+        config = planner_config()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             manifest_path = tmp / "manifest.json"
@@ -150,7 +162,7 @@ class CapabilityAcceptanceTests(unittest.TestCase):
         self.assertTrue(result["requires_review"])
         self.assertIsNone(result["metrics"]["semantic_pass"])
 
-    def test_dev_edit_semantic_run_with_independent_tests(self):
+    def test_dev_edit_default_is_static_only(self):
         from lcr.acceptance import validate
         manifest = load_manifest(ROOT / "fixtures" / "batch_c" / "foreground.json")
         task = manifest.by_id["dev-task"]
@@ -165,13 +177,28 @@ class CapabilityAcceptanceTests(unittest.TestCase):
             "    return dict(sorted(counts.items()))\n"
         )
         output = json.dumps({"files": {"stats.py": source}}, ensure_ascii=False)
-        result = validate(task, output)
+        result = validate(task, output, planner_config())
         self.assertTrue(result["passed"], result)
-        self.assertTrue(result["metrics"]["semantic_pass"])
-        self.assertEqual(result["metrics"]["tests_returncode"], 0)
+        self.assertTrue(result["requires_review"])
+        self.assertIsNone(result["metrics"]["semantic_pass"])
+        self.assertFalse(result["metrics"]["semantic_verified"])
+
+    def test_dev_edit_rejects_path_escape_and_protected_test_file(self):
+        from lcr.acceptance import validate
+        manifest = load_manifest(ROOT / "fixtures" / "batch_c" / "foreground.json")
+        task = manifest.by_id["dev-task"]
+        source = "def summarize_counts(rows):\n    return {}\n"
+        task.delivery["files"] = ["../evil.py"]
+        escaped = validate(task, json.dumps({"files": {"../evil.py": source}}), planner_config())
+        self.assertFalse(escaped["passed"])
+        self.assertTrue(any("escapes" in e or "protected" in e for e in escaped["errors"]))
+        task.delivery["files"] = ["test_stats.py"]
+        protected = validate(task, json.dumps({"files": {"test_stats.py": source}}), planner_config())
+        self.assertFalse(protected["passed"])
+        self.assertTrue(any("protected" in e for e in protected["errors"]))
 
     def test_script_task_uses_script_route(self):
-        config = load_config()
+        config = planner_config()
         manifest = load_manifest(ROOT / "fixtures" / "script_demo" / "manifest.json")
         bundle = build_plan_bundle(manifest, config)
         plan = bundle["modes"]["balanced"]

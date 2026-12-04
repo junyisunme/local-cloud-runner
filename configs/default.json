@@ -73,6 +73,11 @@
   "script": {
     "seconds": 0.05
   },
+  "isolation": {
+    "backend": "none",
+    "image": "",
+    "note": "Default is static-only. Set backend=docker with an image to execute generated code in an isolated environment. A normal temporary directory plus subprocess is not considered isolation."
+  },
   "cost": {
     "currency": "unknown",
     "cash_amount": "unknown",

@@ -97,6 +97,45 @@ class AgentApiTests(unittest.TestCase):
         finally:
             script.write_text(original, encoding="utf-8")
 
+    def test_configured_missing_key_is_reported_before_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest_path = Path(tmp) / "manifest.json"
+            manifest_path.write_text(json.dumps({
+                "batch_id": "missing-key",
+                "tasks": [{
+                    "id": "x", "type": "classification", "title": "x",
+                    "instruction": "x", "material": {"text": "x"},
+                    "delivery": {"required_ids": ["X1"], "labels": ["提取"]},
+                    "acceptance": {"kind": "classification", "key_path": "does-not-exist.json"},
+                }],
+            }, ensure_ascii=False), encoding="utf-8")
+            planned = agent_api.plan({"manifest": str(manifest_path), "local_only": True})
+            result = agent_api.run({"plan_id": planned["plans"][2]["plan_id"]})
+        self.assertEqual(result["status"], "acceptance_config_error")
+        self.assertFalse(result["executor_called"])
+
+    def test_corrupt_result_is_preserved_and_not_resent(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        plan_id = planned["plans"][2]["plan_id"]
+        from lcr.plan_store import run_paths
+        _, _, result_path = run_paths(plan_id)
+        result_path.parent.mkdir(parents=True, exist_ok=True)
+        result_path.write_text('{"broken":', encoding="utf-8")
+        result = agent_api.run({"plan_id": plan_id})
+        self.assertEqual(result["status"], "result_corrupt")
+        self.assertTrue(result_path.exists())
+
+    def test_corrupt_intent_is_preserved_and_not_resent(self):
+        planned = agent_api.plan({"manifest": self.manifest, "local_only": True})
+        plan_id = planned["plans"][2]["plan_id"]
+        from lcr.plan_store import run_paths
+        _, intent_path, _ = run_paths(plan_id)
+        intent_path.parent.mkdir(parents=True, exist_ok=True)
+        intent_path.write_text('{"broken":', encoding="utf-8")
+        result = agent_api.run({"plan_id": plan_id})
+        self.assertEqual(result["status"], "intent_corrupt")
+        self.assertTrue(intent_path.exists())
+
     def test_capability_show_does_not_run_tests(self):
         # It only reads state; no model probe is involved.
         result = agent_api.capabilities({"action": "show"})

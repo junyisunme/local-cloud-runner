@@ -87,7 +87,7 @@ def extract_json(text: str) -> tuple[Any | None, str, str | None]:
 
 def _load_key(task, key_path: str | None) -> tuple[dict | None, str | None]:
     if not key_path:
-        return None, "no acceptance key configured"
+        return None, None
     path = Path(key_path)
     try:
         return json.loads(path.read_text(encoding="utf-8")), None
@@ -95,6 +95,27 @@ def _load_key(task, key_path: str | None) -> tuple[dict | None, str | None]:
         return None, f"acceptance key not found: {path}"
     except json.JSONDecodeError as exc:
         return None, f"acceptance key is not valid JSON: {exc}"
+
+
+def acceptance_preflight(task) -> dict:
+    """Check an explicitly configured key before any executor is called.
+
+    A missing key *not configured at all* is not an error: the validator falls
+    back to structural checks and marks the task for review.  A configured key
+    that is missing/corrupt is a configuration error and must not spend a model
+    call.
+    """
+    key_path = task.acceptance.get("key_path")
+    if not key_path:
+        return {"ok": True, "configured": False, "error": None}
+    path = Path(str(key_path))
+    if not path.exists():
+        return {"ok": False, "configured": True, "error": f"acceptance key not found: {path}"}
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "configured": True, "error": f"acceptance key is not valid JSON: {path}: {exc}"}
+    return {"ok": True, "configured": True, "error": None}
 
 
 def _base_result(task) -> dict:
@@ -111,6 +132,8 @@ def _base_result(task) -> dict:
         "cleanup_note": None,
         "cleaned_output": None,
         "format_error": False,
+        "semantic_verified": False,
+        "config_error": False,
     }
 
 
@@ -120,9 +143,11 @@ def validate_classification(task, output: str) -> dict:
     if key_error:
         result["errors"].append(key_error)
         result["requires_review"] = True
+        result["config_error"] = True
         return result
-    expected: dict[str, str] = dict(key.get("answers") or {})
-    labels: list[str] = list(key.get("labels") or task.delivery.get("labels") or [])
+    configured_key = bool(task.acceptance.get("key_path"))
+    expected: dict[str, str] = dict((key or {}).get("answers") or {})
+    labels: list[str] = list((key or {}).get("labels") or task.delivery.get("labels") or [])
     required_ids = list(task.delivery.get("required_ids") or expected.keys())
     min_accuracy = float(task.delivery.get("min_accuracy", 1.0))
     result["max_score"] = float(len(required_ids))
@@ -153,6 +178,44 @@ def validate_classification(task, output: str) -> dict:
     missing = [task_id for task_id in required_ids if task_id not in actual]
     extra = [task_id for task_id in actual if task_id not in set(required_ids)]
     illegal = {task_id: label for task_id, label in actual.items() if label not in labels}
+    id_complete = not missing and not extra and not duplicates and not malformed
+    labels_legal = not illegal and all(task_id in actual for task_id in required_ids)
+    structural_ok = id_complete and labels_legal
+
+    base_metrics = {
+        "required_ids": len(required_ids),
+        "delivered_unique_ids": len(actual),
+        "id_completeness": round(max(0.0, (len(required_ids) - len(missing) - len(extra)) / len(required_ids)), 4) if required_ids else 0,
+        "id_complete": id_complete,
+        "labels_legal": labels_legal,
+        "missing_ids": missing,
+        "extra_ids": extra,
+        "duplicate_ids": duplicates,
+        "illegal_labels": illegal,
+        "malformed_entries": malformed,
+        "structural_pass": structural_ok,
+        "semantic_verified": configured_key,
+    }
+    if not configured_key:
+        result.update({
+            "metrics": base_metrics | {"correct": None, "accuracy": None, "min_accuracy": min_accuracy, "wrong_labels": {}},
+            "score": 0.0,
+            "passed": bool(structural_ok),
+            "requires_review": bool(structural_ok),
+            "details": {
+                "note": "no answer key configured: structural checks only; semantic accuracy unverified",
+            },
+        })
+        if not structural_ok:
+            result["errors"].append("structural checks failed")
+        if not id_complete:
+            result["errors"].append("ID set is not exactly the required set")
+        if not labels_legal:
+            result["errors"].append("one or more labels are missing or outside the allowed label set")
+        if duplicates:
+            result["errors"].append(f"duplicate IDs: {duplicates}")
+        return result
+
     wrong = {
         task_id: {"expected": expected[task_id], "actual": actual[task_id]}
         for task_id in required_ids
@@ -160,26 +223,16 @@ def validate_classification(task, output: str) -> dict:
     }
     correct = sum(1 for task_id in required_ids if actual.get(task_id) == expected.get(task_id))
     accuracy = correct / len(required_ids) if required_ids else 0.0
-    id_complete = not missing and not extra and not duplicates and not malformed
-    labels_legal = not illegal and all(task_id in actual for task_id in required_ids)
-    result["metrics"] = {
-        "required_ids": len(required_ids),
-        "delivered_unique_ids": len(actual),
-        "id_completeness": round(max(0.0, (len(required_ids) - len(missing) - len(extra)) / len(required_ids)), 4) if required_ids else 0,
-        "id_complete": id_complete,
-        "labels_legal": labels_legal,
+    result["metrics"] = base_metrics | {
         "correct": correct,
         "accuracy": round(accuracy, 4),
         "min_accuracy": min_accuracy,
-        "missing_ids": missing,
-        "extra_ids": extra,
-        "duplicate_ids": duplicates,
-        "illegal_labels": illegal,
-        "malformed_entries": malformed,
         "wrong_labels": wrong,
     }
     result["score"] = float(correct)
-    result["passed"] = bool(id_complete and labels_legal and accuracy >= min_accuracy)
+    result["passed"] = bool(structural_ok and accuracy >= min_accuracy)
+    result["requires_review"] = False
+    result["semantic_verified"] = True
     if not id_complete:
         result["errors"].append("ID set is not exactly the required set")
     if not labels_legal:
@@ -199,9 +252,11 @@ def validate_qa(task, output: str) -> dict:
     if key_error:
         result["errors"].append(key_error)
         result["requires_review"] = True
+        result["config_error"] = True
         return result
-    checks = list(key.get("checks") or [])
-    result["max_score"] = float(key.get("max_score", len(checks)))
+    configured_key = bool(task.acceptance.get("key_path"))
+    checks = list((key or {}).get("checks") or [])
+    result["max_score"] = float((key or {}).get("max_score", len(checks)))
     min_score = float(task.delivery.get("min_score", result["max_score"]))
 
     value, cleaned, note = extract_json(output)
@@ -223,8 +278,38 @@ def validate_qa(task, output: str) -> dict:
     elif isinstance(answers_raw, dict):
         answer_map = {str(k).strip(): str(v) for k, v in answers_raw.items()}
     else:
-        result["errors"].append('delivery must contain "answers" as an array')
+        result["errors"].append('delivery must contain "answers" as an array or object')
         result["format_error"] = True
+        return result
+
+    required_ids = [str(x) for x in (task.delivery.get("answers") or [])]
+    if not configured_key:
+        missing = [answer_id for answer_id in required_ids if answer_id not in answer_map]
+        empty = [answer_id for answer_id in required_ids if answer_id in answer_map and not answer_map[answer_id].strip()]
+        structural_ok = not missing and not empty
+        result["metrics"] = {
+            "answered_ids": sorted(answer_map),
+            "required_ids": required_ids,
+            "missing_ids": missing,
+            "empty_answers": empty,
+            "structural_pass": structural_ok,
+            "semantic_verified": False,
+            "accuracy": None,
+            "score": None,
+        }
+        result["score"] = 0.0
+        result["passed"] = bool(structural_ok)
+        result["requires_review"] = bool(structural_ok)
+        result["details"] = {
+            "note": "no answer key configured: structural checks only; semantic accuracy unverified",
+            "answers": answer_map,
+        }
+        if not structural_ok:
+            result["errors"].append("QA structure is incomplete")
+            if missing:
+                result["errors"].append(f"missing answer IDs: {missing}")
+            if empty:
+                result["errors"].append(f"empty answers: {empty}")
         return result
 
     details: dict[str, dict] = {}
@@ -268,11 +353,14 @@ def validate_qa(task, output: str) -> dict:
     result["score"] = float(passed_checks)
     result["details"] = {"answers": details, "critical_failures": critical_failures}
     result["passed"] = bool(passed_checks >= min_score and not critical_failures)
+    result["semantic_verified"] = True
     result["metrics"] = {
         "checks": len(checks),
         "passed_checks": passed_checks,
         "min_score": min_score,
         "critical_failures": critical_failures,
+        "structural_pass": True,
+        "semantic_verified": True,
     }
     if critical_failures:
         result["errors"].append(f"critical judgement failed: {critical_failures}")
@@ -285,20 +373,20 @@ def validate_unknown(task, output: str) -> dict:
     result = _base_result(task)
     result["requires_review"] = True
     result["passed"] = bool((output or "").strip())
-    result["score"] = 1.0 if result["passed"] else 0.0
+    result["score"] = 0.0
     result["details"] = {"note": "unknown task type: no independent key; output needs human review"}
+    result["metrics"] = {"semantic_verified": False, "structural_pass": result["passed"], "accuracy": None}
     if not result["passed"]:
         result["errors"].append("empty output")
     return result
 
 
-def validate_dev_edit(task, output: str) -> dict:
+def validate_dev_edit(task, output: str, config: dict | None = None) -> dict:
     import ast
-    import os
     import shutil
-    import subprocess
-    import sys
     import tempfile
+
+    from .isolation import isolated_available, run_tests
 
     result = _base_result(task)
     value, cleaned, note = extract_json(output)
@@ -315,10 +403,32 @@ def validate_dev_edit(task, output: str) -> dict:
     if not target_files:
         target_files = [str(name) for name in files]
     structure_only = bool(task.acceptance.get("structure_only", False))
+    protected = {str(x).replace("\\", "/") for x in (task.acceptance.get("protected_files") or [])}
     structural = True
     file_results = {}
     written = {}
+    base = task.project_path
+    if base is None:
+        result["errors"].append("dev_edit task has no project directory")
+        result["requires_review"] = True
+        return result
+    root = base.resolve()
     for name in target_files:
+        raw_name = str(name).replace("\\", "/").lstrip("/")
+        target = (root / raw_name).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            result["errors"].append(f"delivery path escapes project directory: {name}")
+            structural = False
+            file_results[str(name)] = {"present": False, "path_error": "escapes workdir"}
+            continue
+        normalized = target.relative_to(root).as_posix()
+        if normalized in protected or target.name.startswith("test_") or "/tests/" in f"/{normalized}" or normalized.startswith("tests/"):
+            result["errors"].append(f"delivery path is protected from overwrite: {name}")
+            structural = False
+            file_results[str(name)] = {"present": False, "path_error": "protected acceptance file"}
+            continue
         content = files.get(name)
         if not isinstance(content, str) or not content.strip():
             structural = False
@@ -334,12 +444,17 @@ def validate_dev_edit(task, output: str) -> dict:
         symbols_ok = all(str(symbol) in content for symbol in required_symbols)
         structural = structural and syntax_ok and symbols_ok
         file_results[name] = {"present": True, "syntax_ok": syntax_ok, "symbols_ok": symbols_ok}
-        written[name] = content
-    result["details"] = {"files": file_results, "structure_only": structure_only}
+        written[normalized] = content
+    result["details"] = {
+        "files": file_results,
+        "structure_only": structure_only,
+        "validation_policy": ("static-v1" if structure_only else "isolated-v1"),
+    }
     result["metrics"] = {
         "structural_pass": structural,
         "semantic_pass": None,
         "structure_only": structure_only,
+        "semantic_verified": False,
         "files": target_files,
     }
     if not structural:
@@ -350,32 +465,40 @@ def validate_dev_edit(task, output: str) -> dict:
         result["requires_review"] = True
         result["details"]["note"] = "structure-only run: semantic correctness remains unknown"
         return result
-    if task.project_path is None:
-        result["errors"].append("dev_edit task has no project directory")
+
+    isolation_ok, isolation_reason = isolated_available(config)
+    if not isolation_ok:
+        result["passed"] = True
         result["requires_review"] = True
+        result["details"]["note"] = (
+            "static structure passed; generated code was not executed because "
+            f"no isolation backend is available ({isolation_reason}); semantic accuracy unknown"
+        )
         return result
+
     with tempfile.TemporaryDirectory(prefix="lcr-dev-accept-") as tmp:
         tmp_path = Path(tmp)
         work = tmp_path / "project"
-        shutil.copytree(task.project_path, work)
+        shutil.copytree(base, work)
         for name, content in written.items():
             target = work / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8", newline="\n")
-        env = os.environ.copy()
-        env["PYTHONUTF8"] = "1"
-        command = [sys.executable, "-m", "unittest", "-q"]
-        proc = subprocess.run(command, cwd=str(work), env=env, capture_output=True, text=True, timeout=180)
+        semantic, returncode, stdout, stderr = run_tests(config, work)
         result["metrics"].update({
-            "semantic_pass": proc.returncode == 0,
-            "tests_returncode": proc.returncode,
-            "test_stdout": proc.stdout[-4000:],
-            "test_stderr": proc.stderr[-4000:],
+            "semantic_pass": semantic,
+            "tests_returncode": returncode,
+            "test_stdout": stdout,
+            "test_stderr": stderr,
+            "semantic_verified": semantic is not None,
         })
-        result["details"]["test_command"] = "python -m unittest -q"
-        result["passed"] = proc.returncode == 0
-        if not result["passed"]:
-            result["errors"].append(f"independent tests failed with exit code {proc.returncode}")
+        result["details"]["test_command"] = "isolated backend"
+        result["passed"] = bool(semantic is True)
+        result["requires_review"] = semantic is None
+        if semantic is False:
+            result["errors"].append("independent tests failed in isolated environment")
+        elif semantic is None:
+            result["details"]["note"] = f"isolated execution unavailable: {stderr}"
     return result
 
 
@@ -398,8 +521,10 @@ def validate_log_localization(task, output: str) -> dict:
     if key_error:
         result["errors"].append(key_error)
         result["requires_review"] = True
+        result["config_error"] = True
         return result
-    expected = str(key.get("answer") or "").strip()
+    configured_key = bool(task.acceptance.get("key_path"))
+    expected = str((key or {}).get("answer") or "").strip()
     value, cleaned, note = extract_json(output)
     result["cleaned_output"] = cleaned
     if note:
@@ -411,24 +536,43 @@ def validate_log_localization(task, output: str) -> dict:
     if not candidate:
         match = re.search(r"E-\d+", output or "")
         candidate = match.group(0) if match else ""
+    if not configured_key:
+        structural_ok = bool(re.fullmatch(r"E-\d+", candidate))
+        result["max_score"] = 1.0
+        result["score"] = 0.0
+        result["passed"] = structural_ok
+        result["requires_review"] = structural_ok
+        result["metrics"] = {
+            "answer": candidate,
+            "structural_pass": structural_ok,
+            "semantic_verified": False,
+            "accuracy": None,
+            "correct": None,
+        }
+        result["details"] = {"note": "no answer key configured: only structural culprit format checked"}
+        if not structural_ok:
+            result["errors"].append("culprit is missing or not an E-<digits> identifier")
+        return result
     result["score"] = 1.0 if candidate == expected else 0.0
     result["max_score"] = 1.0
     result["passed"] = candidate == expected
-    result["metrics"] = {"answer": candidate, "expected": expected, "correct": candidate == expected}
+    result["requires_review"] = False
+    result["semantic_verified"] = True
+    result["metrics"] = {"answer": candidate, "expected": expected, "correct": candidate == expected, "semantic_verified": True}
     result["details"] = {"note": "stale errors and cascading errors are documented in the key"}
     if not result["passed"]:
         result["errors"].append(f"root cause {candidate or 'missing'} != {expected}")
     return result
 
 
-def validate(task, output: str) -> dict:
+def validate(task, output: str, config: dict | None = None) -> dict:
     kind = str(task.acceptance.get("kind") or task.type).lower()
     if kind == "classification":
         return validate_classification(task, output)
     if kind in ("qa", "fact_qa", "short_qa"):
         return validate_qa(task, output)
     if kind == "dev_edit":
-        return validate_dev_edit(task, output)
+        return validate_dev_edit(task, output, config)
     if kind == "log_localization":
         return validate_log_localization(task, output)
     if kind == "script":

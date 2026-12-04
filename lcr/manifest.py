@@ -29,6 +29,7 @@ class Task:
     project_path: Path | None = None
     script_path: Path | None = None
     script_args: list[str] = field(default_factory=list)
+    script_inputs: list[Path] = field(default_factory=list)
 
     @property
     def material_label(self) -> str:
@@ -164,6 +165,7 @@ def load_manifest(path: str | Path) -> Manifest:
                 raise ManifestError(f"task {task_id}: project directory not found: {project_path}")
         script_path = None
         script_args: list[str] = []
+        script_inputs: list[Path] = []
         if item.get("script"):
             script = item["script"]
             if isinstance(script, str):
@@ -172,6 +174,7 @@ def load_manifest(path: str | Path) -> Manifest:
                 raise ManifestError(f"task {task_id}: script must be a path or object with path")
             script_path = _as_path(base, str(script["path"]))
             script_args = [str(x) for x in (script.get("args") or [])]
+            script_inputs = [_as_path(base, str(x)) for x in (script.get("inputs") or [])]
         tasks.append(Task(
             id=task_id,
             type=task_type,
@@ -189,6 +192,7 @@ def load_manifest(path: str | Path) -> Manifest:
             project_path=project_path,
             script_path=script_path,
             script_args=script_args,
+            script_inputs=script_inputs,
         ))
 
     by_id = {task.id: task for task in tasks}

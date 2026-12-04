@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -34,6 +35,7 @@ class AttemptResult:
     prompt_eval_cached_count: int | None = None
     usage: dict | None = None
     actual_model: str | None = None
+    remote_state_unknown: bool = False
     paths: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
@@ -45,6 +47,7 @@ class AttemptResult:
                 "new_input": (self.usage or {}).get("inputTokens"),
                 "output": (self.usage or {}).get("outputTokens"),
                 "cache_read": (self.usage or {}).get("cacheReadTokens"),
+                "raw": self.usage,
                 "source": "OpenAI-compatible usage.prompt_tokens/completion_tokens/cached_tokens",
             }
         if self.engine == "ollama" or (self.engine == "mock" and self.route == "local"):
@@ -328,6 +331,7 @@ class DshExecutor:
         _write(attempt_dir / "output.txt", output)
         reason = (final or {}).get("reason") or {}
         error = None
+        remote_state_unknown = bool(returncode == -1 or (returncode != 0 and not output.strip()))
         if returncode != 0:
             error = f"DSH exit code {returncode}" + (" (timeout)" if returncode == -1 else "")
         if not output.strip() and not error:
@@ -347,6 +351,7 @@ class DshExecutor:
             "ended_kind": reason.get("kind") if isinstance(reason, dict) else None,
             "usage": usage,
             "error": error,
+            "remote_state_unknown": remote_state_unknown,
             "event_count": len(events),
         }
         _write_json(attempt_dir / "meta.json", meta)
@@ -362,6 +367,7 @@ class DshExecutor:
             exit_code=returncode,
             session_id=session_id,
             usage=usage,
+            remote_state_unknown=remote_state_unknown,
             paths={
                 "prompt": str(attempt_dir / "prompt.txt"),
                 "events": str(attempt_dir / "events.jsonl"),
@@ -427,6 +433,13 @@ class OpenAICompatibleExecutor:
         wall = time.perf_counter() - t0
         ended_at = now_iso()
         (attempt_dir / "response.json").write_bytes(raw)
+        remote_state_unknown = False
+        if error and self.route == "cloud":
+            if isinstance(error, str):
+                text = error.lower()
+                remote_state_unknown = any(
+                    marker in text for marker in ("timed out", "timeout", "connection reset", "remote end closed", "connection aborted")
+                )
         content = ""
         usage_raw = {}
         if error is None:
@@ -439,11 +452,21 @@ class OpenAICompatibleExecutor:
                 error = f"decode error: {type(exc).__name__}: {exc}"
         _write(attempt_dir / "output.txt", content)
         usage = {
-            "inputTokens": usage_raw.get("prompt_tokens"),
+            "inputTokens": None,
             "outputTokens": usage_raw.get("completion_tokens"),
-            "cacheReadTokens": (usage_raw.get("prompt_tokens_details") or {}).get("cached_tokens"),
+            "cacheReadTokens": None,
+            "promptTokens": usage_raw.get("prompt_tokens"),
             "totalTokens": usage_raw.get("total_tokens"),
+            "raw": usage_raw,
         }
+        prompt_tokens = usage_raw.get("prompt_tokens")
+        cached_tokens = (usage_raw.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if isinstance(prompt_tokens, (int, float)) and isinstance(cached_tokens, (int, float)):
+            usage["inputTokens"] = max(0, prompt_tokens - cached_tokens)
+            usage["cacheReadTokens"] = cached_tokens
+        # If cached_tokens is absent, the split is unknown; do not turn the
+        # total prompt count into "all new input" or into zero cache.  The raw
+        # prompt_tokens/totalTokens remain available above.
         _write_json(attempt_dir / "meta.json", {
             "engine": self.engine,
             "route": self.route,
@@ -455,6 +478,7 @@ class OpenAICompatibleExecutor:
             "http_status": status,
             "error": error,
             "usage": usage,
+            "remote_state_unknown": remote_state_unknown,
         })
         return AttemptResult(
             output=content,
@@ -466,6 +490,7 @@ class OpenAICompatibleExecutor:
             wall_seconds=wall,
             error=error,
             usage=usage,
+            remote_state_unknown=remote_state_unknown,
             paths={"prompt": str(attempt_dir / "prompt.txt"), "request": str(attempt_dir / "request.json"),
                    "response": str(attempt_dir / "response.json"), "output": str(attempt_dir / "output.txt")},
             raw={"base_url": self.base_url, "usage": usage},

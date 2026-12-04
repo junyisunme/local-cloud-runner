@@ -420,10 +420,13 @@ def _recompute_qualifications(record: dict) -> None:
     q["probe_passed_max_input_tokens"] = q["long_context_input_tokens"]
     semantic_rate = dev.get("semantic_pass_rate")
     end_to_end_rate = dev.get("end_to_end_pass_rate")
+    policy = dev.get("validation_policy")
+    q["dev_edit_validation_policy"] = policy or "legacy"
+    q["dev_edit_legacy"] = not bool(policy)
     q["dev_edit_format"] = bool(dev.get("format_pass_rate") == 1.0)
-    q["dev_edit_semantic"] = bool(semantic_rate == 1.0)
+    q["dev_edit_semantic"] = bool(policy == "isolated-v1" and semantic_rate == 1.0)
     q["dev_edit_semantic_pass_rate"] = semantic_rate
-    q["dev_edit_end_to_end"] = bool(end_to_end_rate == 1.0)
+    q["dev_edit_end_to_end"] = bool(policy == "isolated-v1" and end_to_end_rate == 1.0)
     q["dev_edit_end_to_end_pass_rate"] = end_to_end_rate
     q["dev_edit_structural"] = bool(dev.get("structural_pass_rate", 1.0 if dev.get("structural_pass") else 0.0) == 1.0)
     q["main_dev"] = bool(q["dev_edit_end_to_end"])
@@ -492,6 +495,7 @@ def add_simulated_profile(store: dict, model: str = "sim-32b") -> dict:
         "structural_pass": True, "structural_pass_rate": 1.0,
         "semantic_pass": True, "semantic_pass_rate": 1.0,
         "end_to_end": True, "end_to_end_pass_rate": 1.0,
+        "validation_policy": "isolated-v1", "semantic_verified": True,
         "seconds": 8.0, "samples": 1, "cold_start_seconds": 0.5,
         "source": "SIMULATED profile", "measured_at": now_iso(), "calibrated": True,
     })

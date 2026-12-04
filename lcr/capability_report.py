@@ -69,6 +69,11 @@ def _model_rows(store: dict) -> list[dict]:
             "dev_end_to_end_rate": dev.get("end_to_end_pass_rate", "unknown"),
             "dev_pass_rate": dev.get("semantic_pass_rate", "unknown"),
             "dev_samples": dev.get("samples", "unknown"),
+            "dev_policy": dev.get("validation_policy", "legacy"),
+            "dev_main_eligible": bool(
+                dev.get("validation_policy") == "isolated-v1"
+                and dev.get("end_to_end_pass_rate") == 1.0
+            ),
             "dev_seconds": dev.get("seconds", "unknown"),
             "simulated": bool(rec.get("simulated", False)),
             "qualifications": q,
@@ -202,11 +207,13 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
         "",
         "## 开发任务资格（可选进阶）",
         "",
-        "| 模型 | 格式通过 | 结构通过 | 语义通过（进入测试的样本） | 端到端交付 | 样本 | 耗时 | 说明 |",
-        "|---|---:|---:|---:|---:|---:|---:|---|",
+        "| 模型 | 格式通过 | 结构通过 | 语义通过（进入测试的样本） | 端到端交付 | 样本 | 验证口径 | 耗时 | 说明 |",
+        "|---|---:|---:|---:|---:|---:|---|---:|---|",
     ]
     for row in rows:
-        if row["dev_struct"] == "unknown" and row["dev_semantic"] == "unknown":
+        if row["dev_policy"] == "legacy":
+            note = "旧口径记录；不能作为 isolated-v1 开发资格。"
+        elif row["dev_struct"] == "unknown" and row["dev_semantic"] == "unknown":
             note = "未测；不因参数量自动获得资格。"
         elif row["dev_end_to_end"] is True:
             note = "可作为本地主力候选（端到端通过独立测试）。"
@@ -220,6 +227,7 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
         lines.append(
             f"| {row['name']} | {rate('dev_format_rate')} | {rate('dev_structural_rate')} | "
             f"{rate('dev_semantic_rate')} | {rate('dev_end_to_end_rate')} | {row['dev_samples']} | "
+            f"{row['dev_policy']} | "
             f"{seconds_text(row['dev_seconds']) if isinstance(row['dev_seconds'], (int, float)) else 'unknown'} | {note} |"
         )
     lines += [
@@ -236,7 +244,7 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
             independent.append("连续改写")
         if q.get("log_localization"):
             independent.append("开发日志定位")
-        if q.get("dev_edit_end_to_end"):
+        if row["dev_main_eligible"]:
             independent.append("隔离小项目的一处修改（端到端独立测试通过）")
         parallel = [x for x in independent if x in ("短文本分类", "开发日志定位", "连续改写")]
         lines.append(f"### {row['name']}" + ("（模拟 profile）" if row["simulated"] else ""))
@@ -244,8 +252,10 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
         lines.append(f"- 可独立完成：{'、'.join(independent) if independent else '尚无实测资格'}")
         lines.append(f"- 适合与云端并行：{'、'.join(parallel) if parallel else '尚无实测资格'}")
         lines.append(f"- 当前定位探针通过的最大输入：约 {row['ctx_reliable']} token（不是所有任务的可靠保证，超出即 unknown）")
-        if row["dev_end_to_end"] is True:
+        if row["dev_main_eligible"]:
             lines.append("- 可担任本地主力：是（端到端通过隔离开发任务+独立测试）")
+        elif row["dev_policy"] in ("legacy", "static-v1"):
+            lines.append("- 可担任本地主力：否（旧口径或仅结构检查，未执行隔离语义测试）")
         elif row["dev_end_to_end"] is False:
             lines.append("- 可担任本地主力：否（端到端未全部通过；格式失败不计成语义错误）")
         else:
@@ -273,7 +283,7 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
     best_cls = _best_for(real_rows, lambda r: r["cls_acc"] != "unknown", lambda r: (-float(r["cls_acc"]), r["cls_warm"] if isinstance(r["cls_warm"], (int, float)) else 10**9))
     best_log = _best_for(real_rows, lambda r: r["log_correct"] is True, lambda r: r["log_seconds"] if isinstance(r["log_seconds"], (int, float)) else 10**9)
     best_rew = _best_for(real_rows, lambda r: r["rew_pass"] is True, lambda r: r["rew_seconds"] if isinstance(r["rew_seconds"], (int, float)) else 10**9)
-    best_dev = _best_for(real_rows, lambda r: r["dev_end_to_end"] is True, lambda r: r["dev_seconds"] if isinstance(r["dev_seconds"], (int, float)) else 10**9)
+    best_dev = _best_for(real_rows, lambda r: r["dev_main_eligible"], lambda r: r["dev_seconds"] if isinstance(r["dev_seconds"], (int, float)) else 10**9)
     if best_cls or best_log or best_rew or best_dev:
         bits = []
         if best_cls:

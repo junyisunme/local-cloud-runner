@@ -185,7 +185,11 @@ def render_run_console(result: dict) -> str:
     ]
     for task in result["tasks"]:
         q = task.get("quality") or {}
-        quality = q.get("accuracy", q.get("passed_checks", q.get("score", "unknown")))
+        quality = q.get("accuracy")
+        if quality is None and q.get("structural_pass") is True:
+            quality = "structural pass; semantic unverified"
+        if quality is None:
+            quality = q.get("passed_checks", q.get("score", "unknown"))
         lines.append(
             f"  - {task['task_id']}: {task['status']} ({task['planned_route']}→{task['final_route']}) "
             f"wall={seconds_text(task['exec_seconds'])} queue={seconds_text(task['queue_seconds'])} "
@@ -221,8 +225,10 @@ def render_run_markdown(result: dict) -> str:
     ]
     for task in result["tasks"]:
         q = task.get("quality") or {}
-        if "accuracy" in q:
+        if q.get("accuracy") is not None:
             quality = f"acc {q['accuracy']:.3f} ({q.get('correct')}/{q.get('required_ids')})"
+        elif q.get("structural_pass") is True:
+            quality = "structural pass; semantic unverified"
         elif "passed_checks" in q:
             quality = f"{q['passed_checks']}/{q.get('checks')} checks"
         else:

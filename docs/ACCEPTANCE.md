@@ -19,7 +19,11 @@ character level was rejected by Ollama HTTP 400 before evaluation.
 Gemma `size_vram` was about 1.0GB from `/api/ps`; exact CPU/GPU split is
 `unknown`, not inferred from a conflicting tool. Development evidence separates
 format, structural, end-to-end and semantic pass; 4B's one format failure is not
-counted as a code-logic failure.
+counted as a code-logic failure. The dev columns above are **legacy
+pre-isolation measurements**. The current default is static-only: generated code
+is not executed without an explicit isolation backend, new dev records carry
+`validation_policy=static-v1` with semantic `unknown`, and legacy records cannot
+qualify a model as local main.
 
 ## Batch C product run (same new dev task + log)
 

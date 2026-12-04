@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from .acceptance import acceptance_preflight
 from .capability import (
     DEFAULT_STORE,
     discover_and_save,
@@ -18,13 +19,17 @@ from .config import PROJECT_ROOT, load_config
 from .executors import ScriptExecutor
 from .manifest import load_manifest
 from .plan_store import (
+    acquire_run_lock,
     capability_fingerprint,
     config_fingerprint,
     load_plan,
     material_fingerprint,
     persist_bundle,
     read_intent,
+    read_intent_error,
     read_run,
+    read_run_error,
+    release_run_lock,
     run_paths,
     validate_plan,
     write_intent,
@@ -48,7 +53,9 @@ _NO_SECRET = ("api_key", "authorization", "token", "password", "secret")
 
 def _write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _capability_summary(store: dict | None) -> dict:
@@ -288,13 +295,16 @@ def _public_run(result: dict, plan_id: str, run_dir: Path, cached: bool = False)
         "plan_id": plan_id,
         "run_id": f"run-{plan_id}",
         "cached": cached,
-        "exit_code": result.get("exit_code"),        "wall_seconds": result.get("wall_seconds"),
+        "exit_code": result.get("exit_code"),
+        "wall_seconds": result.get("wall_seconds"),
         "cloud_calls": result.get("totals", {}).get("cloud_calls"),
         "cloud_usage": result.get("totals", {}).get("cloud_usage"),
+        "local_usage": result.get("totals", {}).get("local_usage"),
         "cash_amount": result.get("totals", {}).get("cash_amount", "unknown"),
         "status_counts": result.get("totals", {}).get("status_counts"),
         "max_overlap_seconds": result.get("totals", {}).get("max_overlap_seconds"),
         "rework": result.get("totals", {}).get("rework"),
+        "remote_state_unknown": any(t.get("remote_state_unknown") for t in result.get("tasks", [])),
         "tasks": [
             {
                 "id": task["task_id"],
@@ -303,6 +313,10 @@ def _public_run(result: dict, plan_id: str, run_dir: Path, cached: bool = False)
                 "final_route": task["final_route"],
                 "quality": task.get("quality"),
                 "cloud_calls": task["cloud_calls"],
+                "cloud_usage": task.get("cloud_usage"),
+                "local_usage": task.get("local_usage"),
+                "remote_state_unknown": bool(task.get("remote_state_unknown")),
+                "output_path": task.get("final_output_path"),
                 "errors": (task.get("final_validation") or {}).get("errors") or [],
                 "artifacts": task.get("artifact_dir"),
             }
@@ -333,10 +347,27 @@ def run(args: dict) -> dict:
     if not validation["valid"]:
         return {"status": validation["status"], "plan_id": plan_id, "error": validation["reason"]}
 
+    for task in manifest.tasks:
+        preflight = acceptance_preflight(task)
+        if not preflight["ok"]:
+            return {
+                "status": "acceptance_config_error",
+                "plan_id": plan_id,
+                "task_id": task.id,
+                "error": preflight["error"],
+                "executor_called": False,
+            }
+
+    run_dir, _, _ = run_paths(plan_id)
+    corrupt = read_run_error(plan_id)
+    if corrupt:
+        return {"status": "result_corrupt", "plan_id": plan_id, "error": corrupt, "run_dir": str(run_dir)}
     cached = read_run(plan_id)
     if cached:
-        run_dir, _, _ = run_paths(plan_id)
         return _public_run(cached, plan_id, run_dir, cached=True)
+    corrupt_intent = read_intent_error(plan_id)
+    if corrupt_intent:
+        return {"status": "intent_corrupt", "plan_id": plan_id, "error": corrupt_intent, "run_dir": str(run_dir)}
     intent = read_intent(plan_id)
     if intent and intent.get("status") == "running":
         return {
@@ -347,31 +378,74 @@ def run(args: dict) -> dict:
         }
 
     local_ok, local_detail = local_endpoint_health(config)
-    uses_local = any(task.get("route") == "local" for task in record.get("plan", {}).get("tasks", []))
+    plan_mode = record["plan"]
+    plan_tasks = plan_mode.get("tasks", [])
+    uses_local = any(task.get("route") == "local" for task in plan_tasks)
+    uses_cloud = any(task.get("route") == "cloud" for task in plan_tasks)
     if uses_local and not local_ok:
         return {"status": "local_endpoint_unavailable", "plan_id": plan_id, "error": local_detail}
-    if record.get("plan", {}).get("allow_cloud", True) and record.get("estimated", {}).get("cloud_calls", 0):
-        cloud_ok, cloud_reason = cloud_available(config)
-        if not cloud_ok:
-            return {"status": "cloud_unavailable", "plan_id": plan_id, "error": cloud_reason}
 
-    run_dir, _, _ = run_paths(plan_id)
+    allow_cloud = bool(plan_mode.get("allow_cloud", True))
+    max_escalations = int(config.get("scheduler", {}).get("max_escalations", 1))
+    needs_cloud = allow_cloud and (uses_cloud or (uses_local and max_escalations > 0))
+    cloud_note = None
+    if needs_cloud:
+        cloud_ok, cloud_reason = cloud_available(config)
+        if not cloud_ok and uses_cloud:
+            return {"status": "cloud_unavailable", "plan_id": plan_id, "error": cloud_reason}
+        if not cloud_ok:
+            allow_cloud = False
+            cloud_note = f"cloud unavailable; failure escalation disabled: {cloud_reason}"
+            plan_mode["allow_cloud"] = False
+
     run_dir.mkdir(parents=True, exist_ok=True)
-    write_intent(plan_id, {
-        "status": "running",
-        "plan_id": plan_id,
-        "run_id": f"run-{plan_id}",
-        "started_at": __import__("datetime").datetime.now().astimezone().isoformat(timespec="milliseconds"),
-        "pid": os.getpid(),
-        "cloud_planned": record.get("estimated", {}).get("cloud_calls", 0),
-        "local_service": local_service_id(config),
-        "cloud_service": cloud_service_id(config),
-    })
+    lock = acquire_run_lock(plan_id)
+    if lock is None:
+        # Another host process owns execution. Never call an executor in this
+        # branch; return its saved result or an explicit uncertain/busy state.
+        cached = read_run(plan_id)
+        if cached:
+            return _public_run(cached, plan_id, run_dir, cached=True)
+        corrupt = read_run_error(plan_id)
+        if corrupt:
+            return {"status": "result_corrupt", "plan_id": plan_id, "error": corrupt, "run_dir": str(run_dir)}
+        intent = read_intent(plan_id)
+        if intent:
+            return {
+                "status": "remote_state_unknown" if plan_mode.get("allow_cloud", True) else "runner_busy",
+                "plan_id": plan_id,
+                "error": "another process is running this plan; no new executor was started",
+                "intent": intent,
+            }
+        return {"status": "runner_busy", "plan_id": plan_id, "error": "another process holds the execution lock"}
     try:
-        plan_mode = record["plan"]
-        plan_mode["allow_cloud"] = bool(record.get("plan", {}).get("allow_cloud", True))
+        write_intent(plan_id, {
+            "status": "running",
+            "plan_id": plan_id,
+            "run_id": f"run-{plan_id}",
+            "started_at": __import__("datetime").datetime.now().astimezone().isoformat(timespec="milliseconds"),
+            "pid": os.getpid(),
+            "cloud_planned": record.get("estimated", {}).get("cloud_calls", 0),
+            "local_service": local_service_id(config),
+            "cloud_service": cloud_service_id(config),
+            "cloud_note": cloud_note,
+        })
+        plan_mode["allow_cloud"] = allow_cloud
         local_executor = make_local_executor(config, record.get("local_model"))
-        cloud_executor = make_cloud_executor(config) if plan_mode.get("allow_cloud", True) and plan_mode.get("estimated", {}).get("cloud_calls", 0) else None
+        cloud_executor = None
+        if needs_cloud and allow_cloud:
+            try:
+                cloud_executor = make_cloud_executor(config)
+            except Exception as exc:  # noqa: BLE001
+                if uses_cloud:
+                    return {
+                        "status": "cloud_unavailable",
+                        "plan_id": plan_id,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                allow_cloud = False
+                plan_mode["allow_cloud"] = False
+                cloud_note = f"cloud unavailable; failure escalation disabled: {type(exc).__name__}: {exc}"
         scheduler = Scheduler(
             manifest, plan_mode, config, local_executor, cloud_executor, run_dir,
             script_executor=ScriptExecutor(config),
@@ -380,16 +454,25 @@ def run(args: dict) -> dict:
         result["plan_id"] = plan_id
         result["run_id"] = f"run-{plan_id}"
         result["engine"] = "real"
+        if cloud_note:
+            result["cloud_note"] = cloud_note
         write_run_result(plan_id, result)
         public = _public_run(result, plan_id, run_dir)
+        if cloud_note:
+            public["cloud_note"] = cloud_note
         _write_json(run_dir / "result.public.json", public)
         return public
     except Exception as exc:  # noqa: BLE001
+        uncertain = bool(uses_cloud or (needs_cloud and allow_cloud))
         result = {
-            "status": "failed",
+            "status": "needs_review" if uncertain else "failed",
             "plan_id": plan_id,
-            "exit_code": 2,
+            "exit_code": 3 if uncertain else 2,
+            "remote_state_unknown": uncertain,
             "error": f"{type(exc).__name__}: {exc}",
+            "cloud_note": cloud_note,
         }
         write_run_result(plan_id, result)
         return result
+    finally:
+        release_run_lock(lock)

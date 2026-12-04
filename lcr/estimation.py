@@ -67,6 +67,10 @@ def _capability_quality(metric: dict, task_type: str) -> tuple[float | None, boo
     if task_type == "log_localization":
         return (1.0 if metric.get("correct") is True else 0.0), True, False
     if task_type == "dev_edit":
+        policy = metric.get("validation_policy")
+        if policy != "isolated-v1":
+            # Legacy or static-only evidence cannot qualify semantic dev work.
+            return 0.5, False, True
         rate = metric.get("end_to_end_pass_rate")
         if rate is None:
             rate = metric.get("semantic_pass_rate")

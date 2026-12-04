@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1",
+  "batch_id": "no-answer-classification",
+  "title": "Unkeyed 20-item Chinese classification",
+  "description": "A real user-shaped task with IDs and allowed labels but no answer key. Structural checks only; semantic accuracy must remain unverified and the task needs review.",
+  "tasks": [
+    {
+      "id": "classify-20",
+      "type": "classification",
+      "title": "20 条中文请求分类（无答案表）",
+      "instruction": "对每条请求标注它要求执行的主要动作。标签限于 提取、分类、翻译、摘要、计算。一次返回全部记录，严格输出 JSON 数组，每条只有 id 和 label 两个字段，保留原始 ID。",
+      "material": {"path": "materials/items.json"},
+      "delivery": {
+        "format": "json_array",
+        "required_ids": ["N01", "N02", "N03", "N04", "N05", "N06", "N07", "N08", "N09", "N10", "N11", "N12", "N13", "N14", "N15", "N16", "N17", "N18", "N19", "N20"],
+        "labels": ["提取", "分类", "翻译", "摘要", "计算"],
+        "min_accuracy": 1.0
+      },
+      "acceptance": {"kind": "classification"},
+      "size": {"items": 20}
+    }
+  ]
+}

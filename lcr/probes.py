@@ -27,6 +27,7 @@ from .capability import (
     update_test,
 )
 from .config import PROJECT_ROOT
+from .isolation import isolated_available, run_tests
 from .services import local_service_id, make_probe
 
 BANK = PROJECT_ROOT / "capability" / "bank"
@@ -694,21 +695,23 @@ def run_dev_suite(store: dict, config: dict, models: list[str], outdir: Path, st
                 except SyntaxError as exc:
                     structural = False
                     structure["syntax_error"] = str(exc)
+            validation_policy = "static-v1"
             if structural and not structure_only:
-                with tempfile.TemporaryDirectory(prefix="lcr-dev-") as tmp:
-                    tmp_path = Path(tmp)
-                    shutil.copy(DEV_PROJECT / "test_calc.py", tmp_path / "test_calc.py")
-                    _write(tmp_path / "calc.py", file_text)
-                    env = os.environ.copy()
-                    env["PYTHONUTF8"] = "1"
-                    proc = subprocess.run(
-                        [sys.executable, "-m", "unittest", "-q"],
-                        cwd=str(tmp_path), env=env, capture_output=True, text=True, timeout=120,
-                    )
-                    test_returncode = proc.returncode
-                    test_stdout = proc.stdout
-                    test_stderr = proc.stderr
-                    semantic = proc.returncode == 0
+                isolation_ok, isolation_reason = isolated_available(config)
+                if not isolation_ok:
+                    test_stderr = isolation_reason
+                else:
+                    with tempfile.TemporaryDirectory(prefix="lcr-dev-") as tmp:
+                        tmp_path = Path(tmp)
+                        shutil.copy(DEV_PROJECT / "test_calc.py", tmp_path / "test_calc.py")
+                        _write(tmp_path / "calc.py", file_text)
+                        semantic, returncode, stdout, stderr = run_tests(config, tmp_path)
+                        test_returncode = returncode
+                        test_stdout = stdout
+                        test_stderr = stderr
+                        validation_policy = "isolated-v1"
+            if structure_only:
+                validation_policy = "static-v1"
             previous = metric(store, model, "dev_edit") or {}
             history = list(previous.get("history") or [])
             if not history and previous.get("tested"):
@@ -726,18 +729,26 @@ def run_dev_suite(store: dict, config: dict, models: list[str], outdir: Path, st
                 "structural_pass": structural,
                 "semantic_pass": semantic,
                 "end_to_end": bool(structural and semantic is True),
+                "validation_policy": validation_policy,
                 "seconds": probe_result["wall_seconds"],
                 "raw_dir": str(model_dir),
                 "measured_at": now_iso(),
             })
-            semantic_attempts = [h for h in history if h.get("semantic_pass") is not None]
+            semantic_attempts = [
+                h for h in history
+                if h.get("semantic_pass") is not None and h.get("validation_policy") == "isolated-v1"
+            ]
             semantic_rate = (
                 sum(1 for h in semantic_attempts if h.get("semantic_pass") is True) / len(semantic_attempts)
                 if semantic_attempts else None
             )
             format_rate = sum(1 for h in history if h.get("format_pass") is True) / len(history)
             structural_rate = sum(1 for h in history if h.get("structural_pass") is True) / len(history)
-            end_to_end_rate = sum(1 for h in history if h.get("end_to_end") is True) / len(history)
+            isolated_history = [h for h in history if h.get("validation_policy") == "isolated-v1"]
+            end_to_end_rate = (
+                sum(1 for h in isolated_history if h.get("end_to_end") is True) / len(isolated_history)
+                if isolated_history else 0.0
+            )
             update_test(store, model, "dev_edit", {
                 "tested": True,
                 "structure_only": structure_only,
@@ -745,11 +756,13 @@ def run_dev_suite(store: dict, config: dict, models: list[str], outdir: Path, st
                 "format_pass_rate": round(format_rate, 4),
                 "structural_pass": bool(structural_rate == 1.0),
                 "structural_pass_rate": round(structural_rate, 4),
-                "semantic_pass": (True if semantic_rate == 1.0 else (False if semantic_rate is not None else None)),
-                "semantic_pass_rate": (round(semantic_rate, 4) if semantic_rate is not None else None),
-                "end_to_end": bool(structural and semantic is True),
+                "semantic_pass": (True if semantic_rate == 1.0 else (False if semantic_rate is not None else None)) if validation_policy == "isolated-v1" else None,
+                "semantic_pass_rate": (round(semantic_rate, 4) if semantic_rate is not None else None) if validation_policy == "isolated-v1" else None,
+                "end_to_end": bool(validation_policy == "isolated-v1" and structural and semantic is True),
                 "end_to_end_pass_rate": round(end_to_end_rate, 4),
                 "semantic_unknown": None if semantic is not None else True,
+                "semantic_verified": semantic is not None,
+                "validation_policy": validation_policy,
                 "samples": len(history),
                 "seconds": probe_result["wall_seconds"],
                 "prompt_tokens": probe_result["usage"].get("prompt_eval_count"),

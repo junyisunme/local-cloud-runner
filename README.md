@@ -59,6 +59,13 @@ python -m lcr run  --manifest .\fixtures\local_only\manifest.json `
   --mode balanced --local-only --out .\runs\first-local
 ```
 
+`--dev` is **static-only by default**: it checks format/structure and records
+`semantic_verified=false`. To execute generated code, configure an explicit
+isolation backend (`isolation.backend=docker` plus an image); an ordinary temp
+directory and subprocess is not treated as isolation. Without a backend,
+semantic pass is `unknown` and the model is not granted local-main
+qualification.
+
 The local-only path disables cloud routing **and** failure escalation. It does
 not need a cloud key. If the local endpoint is unavailable, the run returns a
 specific `local_endpoint_unavailable` status instead of forwarding material.
@@ -155,8 +162,10 @@ The same MCP server is used by DSH, Claude Code and Codex:
   plans with stable plan IDs, assignments, estimated batch wall time, estimated
   cloud usage, evidence and unverified items. It never calls a paid model.
 - `run` — executes one plan ID, reuses a persisted completed run, and returns
-  `material_changed` / `plan_stale` / `remote_state_unknown` instead of blindly
-  resending. Artifacts stay in the run directory.
+  `material_changed` / `plan_stale` / `runner_busy` / `result_corrupt` /
+  `intent_corrupt` / `remote_state_unknown` instead of blindly resending.
+  Artifacts and `output_path` stay in the run directory. A cloud timeout or
+  dropped response is reported as `needs_review` with `remote_state_unknown`.
 
 ### DSH
 
@@ -219,9 +228,28 @@ need DSH installed for local work.
 - Development evidence separates format pass, structural pass, end-to-end
   delivery, and semantic pass among attempts that actually entered independent
   tests. A format failure is not counted as a verified code-logic error.
+- **Generated-code execution is static-only by default.** A normal temporary
+  directory plus a normal subprocess is not called isolation. Semantic dev
+  tests run only when `isolation.backend=docker` and an image are configured;
+  otherwise the result is structure-only, stored as `validation_policy:
+  static-v1`, and is not used to grant `main_dev` qualification. Legacy records
+  without a policy are shown as legacy, not as new-policy passes.
 - Work without an answer key can still be delivered. It is marked
   `needs_review`; structural checks are reported separately and semantic
-  accuracy stays `unknown`.
+  accuracy stays `unknown` (never `1.0`). A configured but missing/corrupt key
+  is a config error and no executor is called. See
+  [`docs/NO_ANSWER_EXAMPLE.md`](docs/NO_ANSWER_EXAMPLE.md) for a real 20-item
+  unkeyed run with one local call and zero cloud calls.
+- `run` uses an atomic per-plan execution lock. Two host processes cannot both
+  call an executor for the same plan. A second process gets the saved result or
+  an explicit `runner_busy` / `remote_state_unknown`; corrupt result/intent
+  records are preserved and stop resubmission.
+- OpenAI-compatible usage is normalized: `prompt_tokens` is a total that
+  includes cache hits. A usage of 1000 prompt / 800 cached / 50 output is
+  reported as 200 new input, 800 cache read, 50 output; the raw usage is kept.
+- A cloud timeout or dropped response stops retries for that run and marks the
+  task `needs_review` / `remote_state_unknown`; known usage from completed
+  tasks is retained and unknown usage stays unknown.
 - The Batch C “faster” comparison is against **all-cloud sequential**, not
   all-cloud concurrent. Subscription cash amount is always `unknown`; no price
   is invented.

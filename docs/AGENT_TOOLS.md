@@ -58,14 +58,27 @@ Runs that plan once. Completed result is persisted and returned on duplicate
 submission. Material/config/capability changes return `material_changed`,
 `config_changed` or `capability_changed`. A previous execution with a persisted
 `running` intent but no result returns `remote_state_unknown` and is not
-automatically resent. The Agent should inspect the run directory / host state
-before deciding to submit a new plan.
+automatically resent. Corrupt result/intent records return `result_corrupt` /
+`intent_corrupt` and are preserved. A concurrent host process gets
+`runner_busy` or the completed cached result; only one process can own the
+execution lock. The Agent should inspect the run directory / host state before
+deciding to submit a new plan.
+
+`needs_review` is a successful delivery with unverified semantics (for example,
+no answer key). It exits with code 3 and must not be treated as `success` by a
+dependent task. If a cloud request times out or the connection drops after the
+request was sent, the task is `needs_review` with `remote_state_unknown` even
+inside the same run; it is not retried or escalated, and unknown usage is not
+turned into zero.
 
 ## Output policy
 
-The tool returns status, plan ID, assignment, quality metrics, usage, timings
-and artifact paths. Full task products remain under the run directory and are
-not inlined into the Agent context unless the Agent explicitly reads them.
+The tool returns status, plan ID, assignment, quality metrics, usage, timings,
+artifact paths and `output_path` for each task. Full task products remain under
+the run directory and are not inlined into the Agent context unless the Agent
+explicitly reads them. For an unkeyed classification, `quality.accuracy` is
+`null` and `semantic_verified` is `false`; structural fields such as ID
+coverage, duplicates, extra IDs and legal labels are still present.
 
 ## Local-only
 

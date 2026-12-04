@@ -111,8 +111,9 @@ def local_endpoint_health(config: dict) -> tuple[bool, str]:
             if not base:
                 return False, "local OpenAI-compatible base_url is not configured"
             headers = {}
-            if section.get("api_key"):
-                headers["Authorization"] = f"Bearer {section['api_key']}"
+            key = section.get("api_key") or (os.environ.get(section.get("api_key_env", ""), "") if section.get("api_key_env") else "")
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
             req = urllib.request.Request(base + "/models", headers=headers)
             with urllib.request.urlopen(req, timeout=5) as response:
                 json.loads(response.read().decode("utf-8"))

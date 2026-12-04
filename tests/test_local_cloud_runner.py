@@ -20,6 +20,18 @@ def fixture_manifest(name: str):
     return load_manifest(ROOT / "fixtures" / name / "manifest.json")
 
 
+def planner_config():
+    c = load_config()
+    c["cloud"]["provider"] = "openai"
+    c["cloud"]["openai"].update({
+        "base_url": "https://example.invalid/v1",
+        "model": "fake-cloud",
+        "api_key": "test-only-key",
+        "api_key_env": "LCR_TEST_CLOUD_KEY",
+    })
+    return c
+
+
 class AcceptanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -96,7 +108,7 @@ class AcceptanceTests(unittest.TestCase):
 class PlannerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.config = load_config()
+        cls.config = planner_config()
         cls.a = fixture_manifest("batch_a")
         cls.b = fixture_manifest("batch_b")
 
@@ -196,7 +208,7 @@ class SchedulerTests(unittest.TestCase):
         from lcr.scheduler import Scheduler
 
         manifest = fixture_manifest(manifest_name)
-        config = load_config()
+        config = planner_config()
         config["scheduler"]["max_attempts"] = 1
         config["scheduler"]["max_escalations"] = 0
         bundle = build_plan_bundle(manifest, config, extra_wait=extra_wait)
@@ -262,7 +274,7 @@ class SchedulerTests(unittest.TestCase):
                 ],
             }, ensure_ascii=False), encoding="utf-8")
             manifest = load_manifest(manifest_path)
-            config = load_config()
+            config = planner_config()
             bundle = build_plan_bundle(manifest, config)
             plan = bundle["modes"]["economy"]
             timings = {"speed": 0.01, "types": {"classification": {"local": 1.0, "cloud": 1.0}},
@@ -286,7 +298,7 @@ class SchedulerTests(unittest.TestCase):
         from lcr.executors import MockExecutor
         from lcr.scheduler import Scheduler
         manifest = load_manifest(ROOT / "fixtures" / "batch_a" / "manifest.json")
-        config = load_config()
+        config = planner_config()
         config["scheduler"]["max_attempts"] = 2
         config["scheduler"]["max_escalations"] = 0
         bundle = build_plan_bundle(manifest, config)
@@ -311,7 +323,7 @@ class SchedulerTests(unittest.TestCase):
         from lcr.executors import MockExecutor
         from lcr.scheduler import Scheduler
         manifest = load_manifest(ROOT / "fixtures" / "batch_a" / "manifest.json")
-        config = load_config()
+        config = planner_config()
         config["scheduler"]["max_attempts"] = 1
         config["scheduler"]["max_escalations"] = 1
         bundle = build_plan_bundle(manifest, config)
@@ -331,11 +343,37 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(task["rework"]["escalations"], 1)
         self.assertEqual(task["cloud_calls"], 1)
 
+    def test_local_only_never_escalates_even_with_cloud_available(self):
+        from lcr.executors import MockExecutor
+        from lcr.scheduler import Scheduler
+        manifest = load_manifest(ROOT / "fixtures" / "local_only" / "manifest.json")
+        config = planner_config()
+        config["scheduler"]["max_attempts"] = 1
+        config["scheduler"]["max_escalations"] = 2
+        plan = build_plan_bundle(manifest, config, allow_cloud=False)["modes"]["balanced"]
+        timings = {
+            "speed": 0.01,
+            "types": {"classification": {"local": 1.0, "cloud": 1.0}},
+            "fail_first_by_route": {"classify-local": {"local": 1}},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            scheduler = Scheduler(
+                manifest, plan, config,
+                MockExecutor(config, timings, "local"),
+                MockExecutor(config, timings, "cloud"), Path(tmp),
+            )
+            result = scheduler.run()
+        task = result["tasks"][0]
+        self.assertEqual(result["exit_code"], 2)
+        self.assertEqual(task["status"], "failed")
+        self.assertEqual(task["cloud_calls"], 0)
+        self.assertEqual(task["rework"]["escalations"], 0)
+
     def test_terminal_failure_exit_code_two(self):
         from lcr.executors import MockExecutor
         from lcr.scheduler import Scheduler
         manifest = load_manifest(ROOT / "fixtures" / "batch_a" / "manifest.json")
-        config = load_config()
+        config = planner_config()
         config["scheduler"]["max_attempts"] = 1
         config["scheduler"]["max_escalations"] = 0
         bundle = build_plan_bundle(manifest, config)
@@ -369,7 +407,7 @@ class SchedulerTests(unittest.TestCase):
                 }],
             }, ensure_ascii=False), encoding="utf-8")
             manifest = load_manifest(manifest_path)
-            config = load_config()
+            config = planner_config()
             bundle = build_plan_bundle(manifest, config)
             plan = bundle["modes"]["economy"]
             timings = {"speed": 0.01, "types": {"mystery": {"local": 1.0, "cloud": 1.0}}}

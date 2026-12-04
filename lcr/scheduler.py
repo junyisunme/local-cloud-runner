@@ -8,7 +8,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .acceptance import validate
+from .acceptance import acceptance_preflight, validate
 from .executors import AttemptResult
 from .manifest import Manifest, Task
 from .timeutil import now_iso, safe_round
@@ -108,7 +108,7 @@ class Scheduler:
         finally:
             sem.release()
         ended_perf = time.perf_counter()
-        validation = validate(task, result.output)
+        validation = validate(task, result.output, self.config)
         _write_json(attempt_dir / "validation.json", validation)
         if validation.get("used_cleanup") and validation.get("cleaned_output") is not None:
             _write(attempt_dir / "output.cleaned.txt", validation["cleaned_output"])
@@ -126,9 +126,12 @@ class Scheduler:
             "reported_wall_seconds": round(result.wall_seconds, 3),
             "load_seconds": safe_round(result.load_seconds),
             "usage": usage,
+            "raw_usage": result.usage_view().get("raw"),
             "validation": validation,
             "passed": bool(validation.get("passed")),
             "requires_review": bool(validation.get("requires_review")),
+            "remote_state_unknown": bool(result.remote_state_unknown),
+            "config_error": bool(validation.get("config_error")),
             "output": result.output,
             "error": result.error,
             "exit_code": result.exit_code,
@@ -185,6 +188,36 @@ class Scheduler:
             _write_json(task_dir / "task.json", record)
             return record
 
+        preflight = acceptance_preflight(task)
+        if not preflight["ok"]:
+            record = {
+                "task_id": task.id,
+                "type": task.type,
+                "title": task.title,
+                "planned_route": planned_route,
+                "final_route": None,
+                "status": "failed",
+                "attempts": [],
+                "final_output": "",
+                "final_validation": None,
+                "quality": {},
+                "rework": {"attempts": 0, "escalations": 0, "format_cleaned": 0},
+                "queue_seconds": 0.0,
+                "exec_seconds": 0.0,
+                "load_seconds": None,
+                "dependency_wait_seconds": round(waited_for_dependencies + dependency_wait, 3),
+                "cloud_calls": 0,
+                "local_calls": 0,
+                "cloud_usage": {"new_input": None, "output": None, "cache_read": None, "usage_complete": False},
+                "local_usage": {"new_input": None, "output": None, "cache_read": None, "usage_complete": False},
+                "config_error": True,
+                "error": f"acceptance configuration error (executor not called): {preflight['error']}",
+                "artifact_dir": str(task_dir),
+                "final_output_path": None,
+            }
+            _write_json(task_dir / "task.json", record)
+            return record
+
         route = planned_route
         max_attempts = max(1, int(self.config["scheduler"].get("max_attempts", 2)))
         max_escalations = max(0, int(self.config["scheduler"].get("max_escalations", 1)))
@@ -198,6 +231,10 @@ class Scheduler:
             attempts.append(attempt)
             final_validation = attempt["validation"]
             if attempt["passed"]:
+                break
+            if attempt.get("remote_state_unknown"):
+                # The remote request may have been accepted; retrying or
+                # escalating can duplicate work. Stop here and report review.
                 break
             if attempt["validation"].get("used_cleanup"):
                 format_cleaned += 1
@@ -213,9 +250,12 @@ class Scheduler:
             break
 
         final = attempts[-1] if attempts else None
+        remote_unknown = any(a.get("remote_state_unknown") for a in attempts)
         status = "failed"
         if final and final["passed"]:
             status = "needs_review" if (final.get("requires_review") or task.type == "unknown") else "success"
+        if remote_unknown:
+            status = "needs_review"
         cloud_attempts = [a for a in attempts if a["route"] == "cloud"]
         local_attempts = [a for a in attempts if a["route"] == "local"]
         first_failure = next((a for a in attempts if not a["passed"]), None)
@@ -230,6 +270,7 @@ class Scheduler:
             "first_failure": first_failure,
             "final_output": final.get("output") if final else "",
             "final_validation": final_validation,
+            "remote_state_unknown": remote_unknown,
             "quality": (final_validation or {}).get("metrics") or {},
             "rework": {
                 "attempts": len(attempts),
