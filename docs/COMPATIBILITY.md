@@ -2,8 +2,8 @@
 
 | Surface | Evidence | Result |
 |---|---|---|
-| DSH desktop new session | live MCP tool call from a fresh session | verified |
-| DSH headless new session | `mcp__lcr__capabilities` called in a new process | verified |
+| DSH headless new session | `mcp__lcr__capabilities` called in a fresh process; natural-language plan/run | verified |
+| DSH desktop current session | MCP tools discovered through the profile | verified; separate fresh desktop session not run |
 | Ollama 0.40.20 | discovery, quick/context/dev, real local run | verified |
 | llama.cpp OpenAI-compatible `/v1` | `/v1/models`, chat completions, quick suite | protocol verified; one endpoint; model identity/load/GPU unknown |
 | DSH headless cloud | hybrid Batch C real run | verified on build machine |

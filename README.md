@@ -194,8 +194,8 @@ need DSH installed for local work.
 
 | Host / service | Status on build machine | Notes |
 |---|---|---|
-| DSH desktop new session | **verified** | MCP tools discovered; natural-language plan-only and run-by-ID both produced real tool calls. |
-| DSH headless new session | **verified** | `mcp__lcr__capabilities` called from a fresh headless session; 3 models returned. |
+| DSH new session (headless) | **verified** | A fresh headless process discovered `mcp__lcr__capabilities` and produced real tool calls; a natural-language plan-only request called only `plan`. |
+| DSH desktop current session | **verified** | MCP tools appeared through the profile's MCP client; the desktop process was not restarted for a separate fresh-session test. |
 | Ollama | **verified** | Discovery, quick test, context probe, dev test, plan and real local run. |
 | llama.cpp OpenAI-compatible `/v1` | **protocol + one real endpoint verified** | Discovery/classification/log localization passed; rewrite failed; model identity and load/GPU split unknown; 2048-token cap reached on classification. |
 | LM Studio | **pending** | Same OpenAI-compatible adapter; no LM Studio on build machine. |

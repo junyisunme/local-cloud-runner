@@ -1,6 +1,8 @@
 # DSH registration
 
-Verified on DSH Desktop/headless new sessions on the build machine.
+Verified on DSH headless **new sessions** and in the current DSH desktop
+session on the build machine. A separate fresh desktop session was not run
+after installation; the headless new-session test is the discovery evidence.
 
 1. Clone this repository and keep the absolute path.
 2. Generate a machine-specific MCP bundle:

@@ -55,13 +55,17 @@ def main() -> int:
         "note": "Build with no runs/, state/, reports/ or credentials.",
     }
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        tracked = {path.relative_to(ROOT).as_posix() for path in files if path.exists()}
         for path in files:
             if not path.exists():
                 continue
             z.write(path, path.relative_to(ROOT).as_posix())
-        z.writestr("VERSION", version + "\n")
-        z.writestr("SOURCE_COMMIT", commit + "\n")
-        z.writestr("RELEASE_MANIFEST.json", json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
+        if "VERSION" not in tracked:
+            z.writestr("VERSION", version + "\n")
+        if "SOURCE_COMMIT" not in tracked:
+            z.writestr("SOURCE_COMMIT", commit + "\n")
+        if "RELEASE_MANIFEST.json" not in tracked:
+            z.writestr("RELEASE_MANIFEST.json", json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     print(f"Built {archive}")
     print(f"SHA256 {digest}")
