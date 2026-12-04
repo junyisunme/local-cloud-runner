@@ -104,6 +104,8 @@ def _capability_summary(store: dict | None) -> dict:
                 "semantic_pass": dev.get("semantic_pass", "unknown"),
                 "semantic_pass_rate": dev.get("semantic_pass_rate", "unknown"),
                 "end_to_end": dev.get("end_to_end", "unknown"),
+                "validation_policy": dev.get("validation_policy", "legacy"),
+                "semantic_verified": dev.get("semantic_verified", False),
                 "end_to_end_pass_rate": dev.get("end_to_end_pass_rate", "unknown"),
                 "samples": dev.get("samples", "unknown"),
                 "seconds": dev.get("seconds", "unknown"),
