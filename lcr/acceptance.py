@@ -112,9 +112,11 @@ def acceptance_preflight(task) -> dict:
     if not path.exists():
         return {"ok": False, "configured": True, "error": f"acceptance key not found: {path}"}
     try:
-        json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "configured": True, "error": f"acceptance key is not valid JSON: {path}: {exc}"}
+    if not isinstance(data, dict):
+        return {"ok": False, "configured": True, "error": f"acceptance key must be a JSON object: {path}"}
     return {"ok": True, "configured": True, "error": None}
 
 

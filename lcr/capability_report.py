@@ -213,6 +213,8 @@ def render_capability_markdown(store: dict, run_result: dict | None = None) -> s
     for row in rows:
         if row["dev_policy"] == "legacy":
             note = "旧口径记录；不能作为 isolated-v1 开发资格。"
+        elif row["dev_policy"] == "static-v1":
+            note = "仅静态结构检查；未执行隔离语义测试。"
         elif row["dev_struct"] == "unknown" and row["dev_semantic"] == "unknown":
             note = "未测；不因参数量自动获得资格。"
         elif row["dev_end_to_end"] is True:
