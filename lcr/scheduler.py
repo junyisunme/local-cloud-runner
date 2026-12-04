@@ -182,8 +182,13 @@ class Scheduler:
                 "load_seconds": None,
                 "dependency_wait_seconds": round(waited_for_dependencies + dependency_wait, 3),
                 "blocked_by": blocked,
+                "cloud_calls": 0,
+                "local_calls": 0,
+                "cloud_usage": {"new_input": 0, "output": 0, "cache_read": 0, "usage_complete": True},
+                "local_usage": {"new_input": 0, "output": 0, "cache_read": 0, "usage_complete": True},
                 "error": f"dependency not successful: {blocked}",
                 "artifact_dir": str(task_dir),
+                "final_output_path": None,
             }
             _write_json(task_dir / "task.json", record)
             return record
